@@ -16,6 +16,7 @@ jobs:
           channel: stable
       - run: |
           flutter create --project-name mobide tmp_app
+          sed -i 's|android:label="[^"]*"|android:label="MobIDE"|' tmp_app/android/app/src/main/AndroidManifest.xml
           rm -rf tmp_app/lib
           cp -r lib tmp_app/lib
           cd tmp_app && flutter build apk --release
