@@ -15,7 +15,7 @@ jobs:
         with:
           channel: stable
       - run: |
-          flutter create --project-name myapp tmp_app
+          flutter create --project-name mobide tmp_app
           rm -rf tmp_app/lib
           cp -r lib tmp_app/lib
           cd tmp_app && flutter build apk --release
