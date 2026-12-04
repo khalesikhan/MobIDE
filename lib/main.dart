@@ -90,7 +90,7 @@ class HomePage extends StatelessWidget {
                 color: panel,
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(
-                  color: Colors.white.withOpacity(0.06),
+                  color: Colors.white.withValues(alpha: 0.06),
                 ),
               ),
               child: Column(
@@ -102,7 +102,7 @@ class HomePage extends StatelessWidget {
                         width: 52,
                         height: 52,
                         decoration: BoxDecoration(
-                          color: orange.withOpacity(0.16),
+                          color: orange.withValues(alpha: 0.16),
                           borderRadius: BorderRadius.circular(15),
                         ),
                         child: const Icon(
