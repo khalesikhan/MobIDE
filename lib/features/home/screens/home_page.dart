@@ -152,11 +152,17 @@ class HomePage extends StatelessWidget {
                           );
                         },
                         icon: const Icon(Icons.arrow_back_rounded),
-                        label: Text(
-                          l10n.enterIde,
-                          style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.bold,
+                        label: Directionality(
+                          textDirection:
+                              Localizations.localeOf(context).languageCode == 'fa'
+                                  ? TextDirection.rtl
+                                  : TextDirection.ltr,
+                          child: Text(
+                            l10n.enterIde,
+                            style: const TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.bold,
+                            ),
                           ),
                         ),
                         style: ElevatedButton.styleFrom(
