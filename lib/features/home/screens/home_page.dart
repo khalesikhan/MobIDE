@@ -18,70 +18,84 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final bool isPersian =
+        Localizations.localeOf(context).languageCode == 'fa';
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: AppColors.background,
-        elevation: 0,
-        title: Directionality(
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: Directionality(
           textDirection: TextDirection.ltr,
-          child: Row(
-            children: [
-              Image.asset(
-                'assets/images/mobide_logo.png',
-                width: 34,
-                height: 34,
-                fit: BoxFit.contain,
-              ),
-              const SizedBox(width: 10),
-              const Text.rich(
-                TextSpan(
-                  children: [
+          child: AppBar(
+            automaticallyImplyLeading: false,
+            titleSpacing: 0,
+            backgroundColor: AppColors.background,
+            elevation: 0,
+            title: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Image.asset(
+                    'assets/images/mobide_logo.png',
+                    width: 34,
+                    height: 34,
+                    fit: BoxFit.contain,
+                  ),
+                  const SizedBox(width: 10),
+                  const Text.rich(
                     TextSpan(
-                      text: 'Mob',
-                      style: TextStyle(color: Colors.white),
+                      children: [
+                        TextSpan(
+                          text: 'Mob',
+                          style: TextStyle(color: Colors.white),
+                        ),
+                        TextSpan(
+                          text: 'IDE',
+                          style: TextStyle(color: AppColors.orange),
+                        ),
+                      ],
                     ),
-                    TextSpan(
-                      text: 'IDE',
-                      style: TextStyle(color: AppColors.orange),
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
                     ),
-                  ],
-                ),
-                style: TextStyle(
-                  fontSize: 23,
-                  fontWeight: FontWeight.bold,
-                  letterSpacing: 0.5,
-                ),
+                  ),
+                  const Spacer(),
+                  IconButton(
+                    tooltip: 'Notifications',
+                    onPressed: () {},
+                    icon: const Icon(
+                      Icons.notifications_none_rounded,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: l10n.settingsTitle,
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => SettingsPage(
+                            controller: controller,
+                          ),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.settings_outlined),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
-        actions: [
-          IconButton(
-            tooltip: l10n.settingsTitle,
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => SettingsPage(
-                    controller: controller,
-                  ),
-                ),
-              );
-            },
-            icon: const Icon(Icons.settings_outlined),
-          ),
-          IconButton(
-            onPressed: () {},
-            icon: const Icon(Icons.notifications_none_rounded),
-          ),
-          const SizedBox(width: 8),
-        ],
       ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsetsDirectional.fromSTEB(
-            20, 12, 20, 30,
+            20,
+            12,
+            20,
+            30,
           ),
           children: [
             Container(
@@ -96,30 +110,21 @@ class HomePage extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 52,
-                        height: 52,
-                        decoration: BoxDecoration(
-                          color: AppColors.orange.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(15),
-                        ),
-                        child: const Icon(
-                          Icons.terminal_rounded,
-                          color: AppColors.orange,
-                          size: 29,
-                        ),
-                      ),
-                      const Spacer(),
-                      Text(
-                        l10n.programmingEnvironment,
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ],
+                  Directionality(
+                    textDirection: TextDirection.ltr,
+                    child: Row(
+                      children: isPersian
+                          ? [
+                              _environmentIcon(),
+                              const Spacer(),
+                              _environmentTitle(l10n),
+                            ]
+                          : [
+                              _environmentTitle(l10n),
+                              const Spacer(),
+                              _environmentIcon(),
+                            ],
+                    ),
                   ),
                   const SizedBox(height: 18),
                   Text(
@@ -166,38 +171,20 @@ class HomePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 30),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                TextButton.icon(
-                  onPressed: () {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          l10n.createProjectComingSoon,
-                        ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(
-                    Icons.add,
-                    color: AppColors.orange,
-                  ),
-                  label: Text(
-                    l10n.newProject,
-                    style: const TextStyle(
-                      color: AppColors.orange,
-                    ),
-                  ),
-                ),
-                Text(
-                  l10n.recentProjects,
-                  style: const TextStyle(
-                    fontSize: 18,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ],
+            Directionality(
+              textDirection: TextDirection.ltr,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: isPersian
+                    ? [
+                        _newProjectButton(context, l10n),
+                        _recentProjectsTitle(l10n),
+                      ]
+                    : [
+                        _recentProjectsTitle(l10n),
+                        _newProjectButton(context, l10n),
+                      ],
+              ),
             ),
             const SizedBox(height: 12),
             Container(
@@ -234,12 +221,19 @@ class HomePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 28),
-            Text(
-              l10n.programmingLanguages,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
+            Align(
+              alignment: isPersian
+                  ? Alignment.centerRight
+                  : Alignment.centerLeft,
+              child: Text(
+                l10n.programmingLanguages,
+                textAlign: isPersian
+                    ? TextAlign.end
+                    : TextAlign.start,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
               ),
             ),
             const SizedBox(height: 14),
@@ -283,6 +277,67 @@ class HomePage extends StatelessWidget {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  static Widget _environmentIcon() {
+    return Container(
+      width: 52,
+      height: 52,
+      decoration: BoxDecoration(
+        color: AppColors.orange.withValues(alpha: 0.16),
+        borderRadius: BorderRadius.circular(15),
+      ),
+      child: const Icon(
+        Icons.terminal_rounded,
+        color: AppColors.orange,
+        size: 29,
+      ),
+    );
+  }
+
+  static Widget _environmentTitle(AppLocalizations l10n) {
+    return Text(
+      l10n.programmingEnvironment,
+      style: const TextStyle(
+        fontSize: 19,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+  }
+
+  static Widget _recentProjectsTitle(AppLocalizations l10n) {
+    return Text(
+      l10n.recentProjects,
+      style: const TextStyle(
+        fontSize: 18,
+        fontWeight: FontWeight.bold,
+      ),
+    );
+  }
+
+  static Widget _newProjectButton(
+    BuildContext context,
+    AppLocalizations l10n,
+  ) {
+    return TextButton.icon(
+      onPressed: () {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(l10n.createProjectComingSoon),
+          ),
+        );
+      },
+      icon: const Icon(
+        Icons.add,
+        color: AppColors.orange,
+      ),
+      label: Text(
+        l10n.newProject,
+        style: const TextStyle(
+          color: AppColors.orange,
         ),
       ),
     );
