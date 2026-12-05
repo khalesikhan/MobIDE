@@ -25,37 +25,40 @@ class LanguageCard extends StatelessWidget {
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
-        children: [
-          Icon(
-            icon,
-            color: AppColors.orange,
-            size: 25,
-          ),
-          const Spacer(),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              Text(
-                name,
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
+      child: Directionality(
+        textDirection: TextDirection.ltr,
+        child: Row(
+          children: [
+            Icon(
+              icon,
+              color: AppColors.orange,
+              size: 25,
+            ),
+            const Spacer(),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  name,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 14,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                extension,
-                textDirection: TextDirection.ltr,
-                style: const TextStyle(
-                  color: AppColors.muted,
-                  fontSize: 11,
+                const SizedBox(height: 3),
+                Text(
+                  extension,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(
+                    color: AppColors.muted,
+                    fontSize: 11,
+                  ),
                 ),
-              ),
-            ],
-          ),
-        ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

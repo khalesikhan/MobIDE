@@ -80,9 +80,10 @@ class _LanguageSelectionPageState
                 children: [
                   Text(
                     title,
-                    textDirection: locale.languageCode == 'fa'
-                        ? TextDirection.rtl
-                        : TextDirection.ltr,
+                    textDirection:
+                        locale.languageCode == 'fa'
+                            ? TextDirection.rtl
+                            : TextDirection.ltr,
                     style: const TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.bold,
@@ -134,6 +135,31 @@ class _LanguageSelectionPageState
                     width: 76,
                     height: 76,
                     fit: BoxFit.contain,
+                  ),
+                  const SizedBox(height: 8),
+                  const Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: 'Mob',
+                          style: TextStyle(
+                            color: Colors.white,
+                          ),
+                        ),
+                        TextSpan(
+                          text: 'IDE',
+                          style: TextStyle(
+                            color: AppColors.orange,
+                          ),
+                        ),
+                      ],
+                    ),
+                    style: TextStyle(
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                    ),
+                    textDirection: TextDirection.ltr,
                   ),
                   const SizedBox(height: 22),
                   const Text(
@@ -197,7 +223,8 @@ class _LanguageSelectionPageState
                               ? const SizedBox(
                                   width: 22,
                                   height: 22,
-                                  child: CircularProgressIndicator(
+                                  child:
+                                      CircularProgressIndicator(
                                     strokeWidth: 2,
                                     color: Color(0xFF20232A),
                                   ),
