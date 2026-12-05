@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 const Color bg = Color(0xFF111A27);
 const Color panel = Color(0xFF263445);
-const Color panel2 = Color(0xFF303C4C);
 const Color orange = Color(0xFFFF7547);
 const Color muted = Color(0xFF9BA9B9);
 
@@ -41,13 +40,19 @@ class HomePage extends StatelessWidget {
       appBar: AppBar(
         backgroundColor: bg,
         elevation: 0,
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.code_rounded, color: orange, size: 29),
-            SizedBox(width: 10),
-            Text(
+            Image.asset(
+              'assets/images/mobide_logo.png',
+              width: 34,
+              height: 34,
+              fit: BoxFit.contain,
+            ),
+            const SizedBox(width: 10),
+            const Text(
               'MobIDE',
               style: TextStyle(
+                color: orange,
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.5,
@@ -67,23 +72,6 @@ class HomePage extends StatelessWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
           children: [
-            const Text(
-              'محیط توسعه شما',
-              textAlign: TextAlign.right,
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'ایده‌هایت را به برنامه تبدیل کن.',
-              textAlign: TextAlign.right,
-              style: TextStyle(color: muted, fontSize: 14),
-            ),
-            const SizedBox(height: 26),
-
-            // IDE main card
             Container(
               padding: const EdgeInsets.all(20),
               decoration: BoxDecoration(
@@ -175,7 +163,9 @@ class HomePage extends StatelessWidget {
                   onPressed: () {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
-                        content: Text('ساخت پروژه در مرحله بعد فعال می‌شود.'),
+                        content: Text(
+                          'ساخت پروژه در مرحله بعد فعال می‌شود.',
+                        ),
                       ),
                     );
                   },
@@ -220,7 +210,7 @@ class HomePage extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    'اولین پروژه خود را در MobIDE ایجاد کنید.',
+                    'اولین پروژه را در MobIDE ایجاد کنید.',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: muted,
