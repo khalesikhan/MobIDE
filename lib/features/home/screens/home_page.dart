@@ -1,50 +1,76 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../../../app/locale_controller.dart';
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
+import '../../settings/screens/settings_page.dart';
 
 class HomePage extends StatelessWidget {
-  const HomePage({super.key});
+  final LocaleController controller;
+
+  const HomePage({
+    super.key,
+    required this.controller,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.background,
         elevation: 0,
-        title: Row(
-          children: [
-            Image.asset(
-              'assets/images/mobide_logo.png',
-              width: 34,
-              height: 34,
-              fit: BoxFit.contain,
-            ),
-            const SizedBox(width: 10),
-            const Text.rich(
-              TextSpan(
-                children: [
-                  TextSpan(
-                    text: 'Mob',
-                    style: TextStyle(color: Colors.white),
-                  ),
-                  TextSpan(
-                    text: 'IDE',
-                    style: TextStyle(color: AppColors.orange),
-                  ),
-                ],
+        title: Directionality(
+          textDirection: TextDirection.ltr,
+          child: Row(
+            children: [
+              Image.asset(
+                'assets/images/mobide_logo.png',
+                width: 34,
+                height: 34,
+                fit: BoxFit.contain,
               ),
-              textDirection: TextDirection.ltr,
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
+              const SizedBox(width: 10),
+              const Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: 'Mob',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                    TextSpan(
+                      text: 'IDE',
+                      style: TextStyle(color: AppColors.orange),
+                    ),
+                  ],
+                ),
+                style: TextStyle(
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
+                  letterSpacing: 0.5,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         actions: [
+          IconButton(
+            tooltip: l10n.settingsTitle,
+            onPressed: () {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => SettingsPage(
+                    controller: controller,
+                  ),
+                ),
+              );
+            },
+            icon: const Icon(Icons.settings_outlined),
+          ),
           IconButton(
             onPressed: () {},
             icon: const Icon(Icons.notifications_none_rounded),
@@ -54,7 +80,9 @@ class HomePage extends StatelessWidget {
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 30),
+          padding: const EdgeInsetsDirectional.fromSTEB(
+            20, 12, 20, 30,
+          ),
           children: [
             Container(
               padding: const EdgeInsets.all(20),
@@ -84,10 +112,9 @@ class HomePage extends StatelessWidget {
                         ),
                       ),
                       const Spacer(),
-                      const Text(
-                        'محیط برنامه‌نویسی',
-                        textDirection: TextDirection.rtl,
-                        style: TextStyle(
+                      Text(
+                        l10n.programmingEnvironment,
+                        style: const TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.bold,
                         ),
@@ -95,11 +122,10 @@ class HomePage extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 18),
-                  const Text(
-                    'پروژه بساز، کدنویسی کن و فایل‌هایت را مدیریت کن.',
-                    textAlign: TextAlign.right,
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
+                  Text(
+                    l10n.homeDescription,
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
                       color: AppColors.muted,
                       fontSize: 14,
                       height: 1.8,
@@ -119,10 +145,9 @@ class HomePage extends StatelessWidget {
                         );
                       },
                       icon: const Icon(Icons.arrow_back_rounded),
-                      label: const Text(
-                        'ورود به محیط \u2066IDE\u2069',
-                        textDirection: TextDirection.rtl,
-                        style: TextStyle(
+                      label: Text(
+                        l10n.enterIde,
+                        style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
                         ),
@@ -147,23 +172,27 @@ class HomePage extends StatelessWidget {
                 TextButton.icon(
                   onPressed: () {
                     ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
+                      SnackBar(
                         content: Text(
-                          'ساخت پروژه در مرحله بعد فعال می‌شود.',
+                          l10n.createProjectComingSoon,
                         ),
                       ),
                     );
                   },
-                  icon: const Icon(Icons.add, color: AppColors.orange),
-                  label: const Text(
-                    'پروژه جدید',
-                    style: TextStyle(color: AppColors.orange),
+                  icon: const Icon(
+                    Icons.add,
+                    color: AppColors.orange,
+                  ),
+                  label: Text(
+                    l10n.newProject,
+                    style: const TextStyle(
+                      color: AppColors.orange,
+                    ),
                   ),
                 ),
-                const Text(
-                  'پروژه‌های اخیر',
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
+                Text(
+                  l10n.recentProjects,
+                  style: const TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
                   ),
@@ -177,28 +206,26 @@ class HomePage extends StatelessWidget {
                 color: AppColors.panel,
                 borderRadius: BorderRadius.circular(17),
               ),
-              child: const Column(
+              child: Column(
                 children: [
-                  Icon(
+                  const Icon(
                     Icons.folder_open_rounded,
                     size: 43,
                     color: AppColors.muted,
                   ),
-                  SizedBox(height: 12),
+                  const SizedBox(height: 12),
                   Text(
-                    'هنوز پروژه‌ای ندارید',
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
+                    l10n.noProjects,
+                    style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
-                  SizedBox(height: 6),
+                  const SizedBox(height: 6),
                   Text(
-                    'اولین پروژه را در \u2066MobIDE\u2069 ایجاد کنید.',
+                    l10n.createFirstProject,
                     textAlign: TextAlign.center,
-                    textDirection: TextDirection.rtl,
-                    style: TextStyle(
+                    style: const TextStyle(
                       color: AppColors.muted,
                       fontSize: 12,
                     ),
@@ -207,11 +234,10 @@ class HomePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 28),
-            const Text(
-              'زبان‌های برنامه‌نویسی',
-              textAlign: TextAlign.right,
-              textDirection: TextDirection.rtl,
-              style: TextStyle(
+            Text(
+              l10n.programmingLanguages,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
               ),

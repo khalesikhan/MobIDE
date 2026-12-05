@@ -1,0 +1,22 @@
+{
+  "@@locale": "en",
+  "programmingEnvironment": "Programming Environment",
+  "homeDescription": "Create projects, write code, and manage your files.",
+  "enterIde": "Enter IDE",
+  "createProjectComingSoon": "Project creation will be available in a future update.",
+  "newProject": "New Project",
+  "recentProjects": "Recent Projects",
+  "noProjects": "You don't have any projects yet",
+  "createFirstProject": "Create your first project in MobIDE.",
+  "programmingLanguages": "Programming Languages",
+  "editorTitle": "MobIDE Editor",
+  "editorComingSoon": "The code editor engine will be developed in a future update.",
+  "backToHome": "Back to Home",
+  "settingsTitle": "Settings",
+  "languageSetting": "App language",
+  "selectLanguage": "Choose your preferred language",
+  "persianLanguage": "Persian",
+  "englishLanguage": "English",
+  "saveChanges": "Save changes",
+  "languageSaveFailed": "Could not save language. Please try again."
+}

@@ -1,19 +1,19 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/generated/app_localizations.dart';
 
 class EditorPage extends StatelessWidget {
   const EditorPage({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+
     return Scaffold(
       appBar: AppBar(
         backgroundColor: AppColors.background,
-        title: const Text(
-          'محیط برنامه‌نویسی',
-          textDirection: TextDirection.rtl,
-        ),
+        title: Text(l10n.programmingEnvironment),
       ),
       body: Center(
         child: Padding(
@@ -27,20 +27,18 @@ class EditorPage extends StatelessWidget {
                 size: 65,
               ),
               const SizedBox(height: 20),
-              const Text(
-                'ویرایشگر MobIDE',
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
+              Text(
+                l10n.editorTitle,
+                style: const TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
                 ),
               ),
               const SizedBox(height: 12),
-              const Text(
-                'هسته ویرایشگر کد در مرحله بعد ساخته می‌شود.',
+              Text(
+                l10n.editorComingSoon,
                 textAlign: TextAlign.center,
-                textDirection: TextDirection.rtl,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppColors.muted,
                   height: 1.8,
                 ),
@@ -49,7 +47,7 @@ class EditorPage extends StatelessWidget {
               OutlinedButton.icon(
                 onPressed: () => Navigator.pop(context),
                 icon: const Icon(Icons.arrow_back),
-                label: const Text('بازگشت به صفحه اصلی'),
+                label: Text(l10n.backToHome),
               ),
             ],
           ),

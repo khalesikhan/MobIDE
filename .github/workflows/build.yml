@@ -27,6 +27,7 @@ jobs:
           rm -rf tmp_app/lib
           cp -r lib tmp_app/lib
           cp -r assets tmp_app/assets
+          cp l10n.yaml tmp_app/l10n.yaml
 
       - name: Configure app
         working-directory: tmp_app
@@ -53,6 +54,7 @@ jobs:
 
           replacement = "\n".join([
               "  uses-material-design: true",
+              "  generate: true",
               "",
               "  assets:",
               "    - assets/images/",
@@ -72,6 +74,10 @@ jobs:
           pubspec.write_text(content)
           PY
 
+          flutter pub add flutter_localizations --sdk=flutter
+          flutter pub add material_ui
+          flutter pub add intl
+          flutter pub add shared_preferences
           flutter pub add --dev flutter_launcher_icons
 
           cat > flutter_launcher_icons.yaml <<'ICON'
@@ -83,6 +89,10 @@ jobs:
           ICON
 
           dart run flutter_launcher_icons
+
+      - name: Generate localizations
+        working-directory: tmp_app
+        run: flutter gen-l10n
 
       - name: Build release APK
         working-directory: tmp_app

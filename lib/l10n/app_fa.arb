@@ -1,0 +1,22 @@
+{
+  "@@locale": "fa",
+  "programmingEnvironment": "محیط برنامه‌نویسی",
+  "homeDescription": "پروژه بساز، کدنویسی کن و فایل‌هایت را مدیریت کن.",
+  "enterIde": "ورود به محیط ⁦IDE⁩",
+  "createProjectComingSoon": "ساخت پروژه در مرحله بعد فعال می‌شود.",
+  "newProject": "پروژه جدید",
+  "recentProjects": "پروژه‌های اخیر",
+  "noProjects": "هنوز پروژه‌ای ندارید",
+  "createFirstProject": "اولین پروژه را در ⁦MobIDE⁩ ایجاد کنید.",
+  "programmingLanguages": "زبان‌های برنامه‌نویسی",
+  "editorTitle": "ویرایشگر MobIDE",
+  "editorComingSoon": "هسته ویرایشگر کد در مرحله بعد ساخته می‌شود.",
+  "backToHome": "بازگشت به صفحه اصلی",
+  "settingsTitle": "تنظیمات",
+  "languageSetting": "زبان برنامه",
+  "selectLanguage": "زبان دلخواه خود را انتخاب کنید",
+  "persianLanguage": "فارسی",
+  "englishLanguage": "انگلیسی",
+  "saveChanges": "ذخیره تغییرات",
+  "languageSaveFailed": "ذخیره زبان انجام نشد. دوباره تلاش کنید."
+}
