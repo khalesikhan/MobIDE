@@ -49,10 +49,21 @@ class HomePage extends StatelessWidget {
               fit: BoxFit.contain,
             ),
             const SizedBox(width: 10),
-            const Text(
-              'MobIDE',
+            const Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(
+                    text: 'Mob',
+                    style: TextStyle(color: Colors.white),
+                  ),
+                  TextSpan(
+                    text: 'IDE',
+                    style: TextStyle(color: orange),
+                  ),
+                ],
+              ),
+              textDirection: TextDirection.ltr,
               style: TextStyle(
-                color: orange,
                 fontSize: 23,
                 fontWeight: FontWeight.bold,
                 letterSpacing: 0.5,
@@ -102,6 +113,7 @@ class HomePage extends StatelessWidget {
                       const Spacer(),
                       const Text(
                         'محیط برنامه‌نویسی',
+                        textDirection: TextDirection.rtl,
                         style: TextStyle(
                           fontSize: 19,
                           fontWeight: FontWeight.bold,
@@ -113,6 +125,7 @@ class HomePage extends StatelessWidget {
                   const Text(
                     'پروژه بساز، کدنویسی کن و فایل‌هایت را مدیریت کن.',
                     textAlign: TextAlign.right,
+                    textDirection: TextDirection.rtl,
                     style: TextStyle(
                       color: muted,
                       fontSize: 14,
@@ -134,7 +147,8 @@ class HomePage extends StatelessWidget {
                       },
                       icon: const Icon(Icons.arrow_back_rounded),
                       label: const Text(
-                        'ورود به محیط IDE',
+                        'ورود به محیط \u2066IDE\u2069',
+                        textDirection: TextDirection.rtl,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.bold,
@@ -177,6 +191,7 @@ class HomePage extends StatelessWidget {
                 ),
                 const Text(
                   'پروژه‌های اخیر',
+                  textDirection: TextDirection.rtl,
                   style: TextStyle(
                     fontSize: 18,
                     fontWeight: FontWeight.bold,
@@ -203,6 +218,7 @@ class HomePage extends StatelessWidget {
                   SizedBox(height: 12),
                   Text(
                     'هنوز پروژه‌ای ندارید',
+                    textDirection: TextDirection.rtl,
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
@@ -210,8 +226,9 @@ class HomePage extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    'اولین پروژه را در MobIDE ایجاد کنید.',
+                    'اولین پروژه را در \u2066MobIDE\u2069 ایجاد کنید.',
                     textAlign: TextAlign.center,
+                    textDirection: TextDirection.rtl,
                     style: TextStyle(
                       color: muted,
                       fontSize: 12,
@@ -226,6 +243,7 @@ class HomePage extends StatelessWidget {
             const Text(
               'زبان‌های برنامه‌نویسی',
               textAlign: TextAlign.right,
+              textDirection: TextDirection.rtl,
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
@@ -311,6 +329,7 @@ class LanguageCard extends StatelessWidget {
             children: [
               Text(
                 name,
+                textDirection: TextDirection.ltr,
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 14,
@@ -319,6 +338,7 @@ class LanguageCard extends StatelessWidget {
               const SizedBox(height: 3),
               Text(
                 extension,
+                textDirection: TextDirection.ltr,
                 style: const TextStyle(
                   color: muted,
                   fontSize: 11,
@@ -340,7 +360,10 @@ class EditorPage extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: bg,
-        title: const Text('محیط برنامه‌نویسی'),
+        title: const Text(
+          'محیط برنامه‌نویسی',
+          textDirection: TextDirection.rtl,
+        ),
       ),
       body: Center(
         child: Padding(
@@ -356,6 +379,7 @@ class EditorPage extends StatelessWidget {
               const SizedBox(height: 20),
               const Text(
                 'ویرایشگر MobIDE',
+                textDirection: TextDirection.rtl,
                 style: TextStyle(
                   fontSize: 22,
                   fontWeight: FontWeight.bold,
@@ -365,6 +389,7 @@ class EditorPage extends StatelessWidget {
               const Text(
                 'هسته ویرایشگر کد در مرحله بعد ساخته می‌شود.',
                 textAlign: TextAlign.center,
+                textDirection: TextDirection.rtl,
                 style: TextStyle(color: muted, height: 1.8),
               ),
               const SizedBox(height: 25),
