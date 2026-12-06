@@ -335,7 +335,7 @@ void main() {
       expect(controller.isTypingGroupOpen, isTrue);
 
       controller.setSelection(
-        const EditorSelection.collapsed(0),
+        EditorSelection.collapsed(0),
       );
 
       expect(controller.isTypingGroupOpen, isFalse);
