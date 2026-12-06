@@ -20,10 +20,14 @@ jobs:
         with:
           channel: stable
 
+      - name: Show Flutter and Dart versions
+        run: |
+          flutter --version
+          dart --version
+
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
-
           rm -rf tmp_app/lib
           cp -r lib tmp_app/lib
           cp -r assets tmp_app/assets
@@ -47,8 +51,8 @@ jobs:
 
           pubspec = Path("pubspec.yaml")
           content = pubspec.read_text()
-
           needle = "  uses-material-design: true"
+
           if content.count(needle) != 1:
               raise SystemExit("Flutter configuration line not found.")
 
@@ -79,6 +83,7 @@ jobs:
           flutter pub add intl
           flutter pub add shared_preferences
           flutter pub add --dev flutter_launcher_icons
+          flutter pub add code_forge:12.1.0
 
           cat > flutter_launcher_icons.yaml <<'ICON'
           flutter_launcher_icons:
