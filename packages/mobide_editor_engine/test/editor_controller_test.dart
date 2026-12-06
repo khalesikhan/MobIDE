@@ -80,7 +80,7 @@ void main() {
     test('rejects negative selection offsets', () {
       expect(
         () => controller.setSelection(
-          EditorSelection(
+          const EditorSelection(
             baseOffset: -1,
             extentOffset: 0,
           ),
@@ -162,7 +162,6 @@ void main() {
 
     test('groups multiple edits into one undo operation', () {
       controller.beginUndoGroup();
-
       controller.replaceText('First');
       controller.replaceText('Second');
       controller.replaceText('Third');
@@ -185,10 +184,8 @@ void main() {
 
     test('redo restores all grouped edits', () {
       controller.beginUndoGroup();
-
       controller.replaceText('First');
       controller.replaceText('Second');
-
       controller.endUndoGroup();
 
       controller.undo();
@@ -200,7 +197,6 @@ void main() {
 
     test('nested groups create only one history entry', () {
       controller.beginUndoGroup();
-
       controller.replaceText('First');
 
       controller.beginUndoGroup();
@@ -212,7 +208,6 @@ void main() {
       expect(controller.isUndoGroupOpen, isTrue);
 
       controller.endUndoGroup();
-
       controller.undo();
 
       expect(controller.document.text, 'Hello world');
@@ -277,6 +272,158 @@ void main() {
       controller.endUndoGroup();
     });
 
+    test('consecutive typing operations are grouped into one undo', () {
+      controller.setSelection(
+        EditorSelection.collapsed(controller.document.text.length),
+      );
+
+      controller.insertText('!');
+      controller.insertText('?');
+
+      expect(controller.document.text, 'Hello world!?');
+      expect(controller.isTypingGroupOpen, isTrue);
+      expect(controller.canUndo, isTrue);
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.isTypingGroupOpen, isFalse);
+    });
+
+    test('typing group closes after the configured timeout', () async {
+      final timedController = EditorController(
+        document: const EditorDocument(
+          id: 'timeout-test',
+          text: 'Hello',
+        ),
+        typingGroupTimeout: const Duration(milliseconds: 30),
+      );
+
+      try {
+        timedController.setSelection(
+          EditorSelection.collapsed(
+            timedController.document.text.length,
+          ),
+        );
+
+        timedController.insertText('!');
+
+        expect(timedController.isTypingGroupOpen, isTrue);
+
+        await Future<void>.delayed(
+          const Duration(milliseconds: 80),
+        );
+
+        expect(timedController.isTypingGroupOpen, isFalse);
+        expect(timedController.canUndo, isTrue);
+
+        timedController.undo();
+
+        expect(timedController.document.text, 'Hello');
+      } finally {
+        await timedController.dispose();
+      }
+    });
+
+    test('moving the cursor separates typing groups', () {
+      controller.setSelection(
+        EditorSelection.collapsed(controller.document.text.length),
+      );
+
+      controller.insertText('A');
+
+      expect(controller.isTypingGroupOpen, isTrue);
+
+      controller.setSelection(
+        const EditorSelection.collapsed(0),
+      );
+
+      expect(controller.isTypingGroupOpen, isFalse);
+
+      controller.insertText('B');
+
+      expect(controller.document.text, 'BHello worldA');
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello worldA');
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+    });
+
+    test('paste creates an independent undo operation', () {
+      controller.setSelection(
+        const EditorSelection(
+          baseOffset: 6,
+          extentOffset: 11,
+        ),
+      );
+
+      controller.replaceSelection('MobIDE');
+
+      expect(controller.document.text, 'Hello MobIDE');
+      expect(controller.isTypingGroupOpen, isFalse);
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+    });
+
+    test('typing timer is safely cancelled during disposal', () async {
+      final timedController = EditorController(
+        document: const EditorDocument(
+          id: 'dispose-test',
+          text: 'Hello',
+        ),
+        typingGroupTimeout: const Duration(milliseconds: 30),
+      );
+
+      timedController.setSelection(
+        EditorSelection.collapsed(
+          timedController.document.text.length,
+        ),
+      );
+
+      timedController.insertText('!');
+
+      expect(timedController.isTypingGroupOpen, isTrue);
+
+      await timedController.dispose();
+
+      await Future<void>.delayed(
+        const Duration(milliseconds: 80),
+      );
+
+      expect(timedController.isDisposed, isTrue);
+      expect(timedController.isTypingGroupOpen, isFalse);
+    });
+
+    test('rejects a zero or negative typing timeout', () {
+      expect(
+        () => EditorController(
+          document: const EditorDocument(
+            id: 'invalid-timeout',
+            text: '',
+          ),
+          typingGroupTimeout: Duration.zero,
+        ),
+        throwsArgumentError,
+      );
+
+      expect(
+        () => EditorController(
+          document: const EditorDocument(
+            id: 'negative-timeout',
+            text: '',
+          ),
+          typingGroupTimeout: const Duration(milliseconds: -1),
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('does not allow operations after disposal', () async {
       await controller.dispose();
 
@@ -287,25 +434,10 @@ void main() {
         throwsStateError,
       );
 
-      expect(
-        controller.undo,
-        throwsStateError,
-      );
-
-      expect(
-        controller.redo,
-        throwsStateError,
-      );
-
-      expect(
-        controller.beginUndoGroup,
-        throwsStateError,
-      );
-
-      expect(
-        controller.endUndoGroup,
-        throwsStateError,
-      );
+      expect(controller.undo, throwsStateError);
+      expect(controller.redo, throwsStateError);
+      expect(controller.beginUndoGroup, throwsStateError);
+      expect(controller.endUndoGroup, throwsStateError);
 
       await controller.dispose();
     });

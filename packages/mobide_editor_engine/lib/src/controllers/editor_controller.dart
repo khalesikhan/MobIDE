@@ -6,11 +6,22 @@ import '../models/editor_selection.dart';
 class EditorController {
   EditorController({
     required EditorDocument document,
+    this.typingGroupTimeout = const Duration(milliseconds: 500),
   })  : _document = document,
-        _selection = EditorSelection.collapsed(0);
+        _selection = EditorSelection.collapsed(0) {
+    if (typingGroupTimeout <= Duration.zero) {
+      throw ArgumentError.value(
+        typingGroupTimeout,
+        'typingGroupTimeout',
+        'Must be greater than zero.',
+      );
+    }
+  }
 
   static const int maxHistoryEntries = 100;
   static const int maxHistoryCodeUnits = 2 * 1024 * 1024;
+
+  final Duration typingGroupTimeout;
 
   EditorDocument _document;
   EditorSelection _selection;
@@ -27,6 +38,10 @@ class EditorController {
   int _undoGroupDepth = 0;
   _EditorSnapshot? _undoGroupSnapshot;
 
+  Timer? _typingGroupTimer;
+  _EditorSnapshot? _typingGroupSnapshot;
+  int? _typingExpectedOffset;
+
   bool _isDisposed = false;
 
   EditorDocument get document => _document;
@@ -42,15 +57,22 @@ class EditorController {
   bool get isDisposed => _isDisposed;
 
   bool get canUndo =>
-      !isUndoGroupOpen && _undoHistory.isNotEmpty;
+      !isUndoGroupOpen &&
+      (_typingGroupSnapshot != null || _undoHistory.isNotEmpty);
 
   bool get canRedo =>
-      !isUndoGroupOpen && _redoHistory.isNotEmpty;
+      !isUndoGroupOpen &&
+      _redoHistory.isNotEmpty;
 
   bool get isUndoGroupOpen => _undoGroupDepth > 0;
 
+  bool get isTypingGroupOpen => _typingGroupSnapshot != null;
+
   void beginUndoGroup() {
     _ensureActive();
+
+    _closeTypingGroup();
+
     _undoGroupDepth++;
   }
 
@@ -73,20 +95,64 @@ class EditorController {
     }
   }
 
+  /// Inserts text as a typing operation.
+  ///
+  /// Consecutive insertions are grouped until the timeout expires
+  /// or another operation closes the typing group.
+  void insertText(String text) {
+    _ensureActive();
+
+    if (text.isEmpty) return;
+
+    if (isUndoGroupOpen) {
+      replaceSelection(text);
+      return;
+    }
+
+    final currentText = _document.text;
+    final start = _selection.start;
+    final end = _selection.end;
+
+    final updatedText = currentText.replaceRange(
+      start,
+      end,
+      text,
+    );
+
+    if (updatedText == currentText) return;
+
+    if (_typingGroupSnapshot == null) {
+      _redoHistory.clear();
+      _typingGroupSnapshot = _createSnapshot();
+    } else if (_selectionChangedFromExpectedTypingPosition()) {
+      _closeTypingGroup();
+      _redoHistory.clear();
+      _typingGroupSnapshot = _createSnapshot();
+    }
+
+    _applyTextChange(updatedText);
+
+    _selection = EditorSelection.collapsed(
+      start + text.length,
+    );
+
+    _selectionChanges.add(_selection);
+    _typingExpectedOffset = start + text.length;
+
+    _restartTypingGroupTimer();
+  }
+
+  /// Replaces the complete document as one independent operation.
   void replaceText(String text) {
     _ensureActive();
 
     if (text == _document.text) return;
 
+    _closeTypingGroup();
+
     _recordCurrentState();
 
-    _document = _document.copyWith(
-      text: text,
-      revision: _document.revision + 1,
-      updatedAt: DateTime.now(),
-    );
-
-    _documentChanges.add(_document);
+    _applyTextChange(text);
 
     if (_selection.end > text.length) {
       setSelection(
@@ -95,8 +161,13 @@ class EditorController {
     }
   }
 
+  /// Replaces the current selection as one independent operation.
+  ///
+  /// Use this for paste, replacement and other non-typing edits.
   void replaceSelection(String replacement) {
     _ensureActive();
+
+    _closeTypingGroup();
 
     final currentText = _document.text;
     final start = _selection.start;
@@ -106,7 +177,15 @@ class EditorController {
       return;
     }
 
-    _recordCurrentState();
+    if (isUndoGroupOpen) {
+      _recordCurrentState();
+    } else {
+      _redoHistory.clear();
+      _pushHistory(
+        _undoHistory,
+        _createSnapshot(),
+      );
+    }
 
     final updatedText = currentText.replaceRange(
       start,
@@ -114,17 +193,13 @@ class EditorController {
       replacement,
     );
 
-    _document = _document.copyWith(
-      text: updatedText,
-      revision: _document.revision + 1,
-      updatedAt: DateTime.now(),
+    _applyTextChange(updatedText);
+
+    _selection = EditorSelection.collapsed(
+      start + replacement.length,
     );
 
-    _documentChanges.add(_document);
-
-    setSelection(
-      EditorSelection.collapsed(start + replacement.length),
-    );
+    _selectionChanges.add(_selection);
   }
 
   void setSelection(EditorSelection selection) {
@@ -138,6 +213,14 @@ class EditorController {
       );
     }
 
+    final changed =
+        selection.baseOffset != _selection.baseOffset ||
+        selection.extentOffset != _selection.extentOffset;
+
+    if (!changed) return;
+
+    _closeTypingGroup();
+
     _selection = selection;
     _selectionChanges.add(_selection);
   }
@@ -145,6 +228,8 @@ class EditorController {
   void undo() {
     _ensureActive();
     _ensureUndoGroupClosed();
+
+    _closeTypingGroup();
 
     if (!canUndo) return;
 
@@ -162,6 +247,8 @@ class EditorController {
     _ensureActive();
     _ensureUndoGroupClosed();
 
+    _closeTypingGroup();
+
     if (!canRedo) return;
 
     final next = _redoHistory.removeLast();
@@ -172,6 +259,40 @@ class EditorController {
     );
 
     _restoreSnapshot(next);
+  }
+
+  bool _selectionChangedFromExpectedTypingPosition() {
+    final expectedOffset = _typingExpectedOffset;
+
+    return expectedOffset == null ||
+        !_selection.isCollapsed ||
+        _selection.extentOffset != expectedOffset;
+  }
+
+  void _restartTypingGroupTimer() {
+    _typingGroupTimer?.cancel();
+
+    _typingGroupTimer = Timer(
+      typingGroupTimeout,
+      () {
+        if (!_isDisposed) {
+          _closeTypingGroup();
+        }
+      },
+    );
+  }
+
+  void _closeTypingGroup() {
+    _typingGroupTimer?.cancel();
+    _typingGroupTimer = null;
+
+    final snapshot = _typingGroupSnapshot;
+    _typingGroupSnapshot = null;
+    _typingExpectedOffset = null;
+
+    if (snapshot != null) {
+      _pushHistory(_undoHistory, snapshot);
+    }
   }
 
   void _recordCurrentState() {
@@ -190,6 +311,16 @@ class EditorController {
       _undoHistory,
       _createSnapshot(),
     );
+  }
+
+  void _applyTextChange(String text) {
+    _document = _document.copyWith(
+      text: text,
+      revision: _document.revision + 1,
+      updatedAt: DateTime.now(),
+    );
+
+    _documentChanges.add(_document);
   }
 
   _EditorSnapshot _createSnapshot() {
@@ -268,6 +399,11 @@ class EditorController {
 
     _isDisposed = true;
 
+    _typingGroupTimer?.cancel();
+    _typingGroupTimer = null;
+
+    _typingGroupSnapshot = null;
+    _typingExpectedOffset = null;
     _undoGroupDepth = 0;
     _undoGroupSnapshot = null;
 
