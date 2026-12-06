@@ -220,6 +220,106 @@ class EditorController {
     }
   }
 
+
+  /// Returns a copy of the text in the specified range.
+  ///
+  /// This operation does not modify the document or its selection.
+  String copyRange(int start, int end) {
+    _ensureActive();
+    _validateTextRange(start, end);
+    return _document.text.substring(start, end);
+  }
+
+  /// Selects text using base and extent offsets.
+  ///
+  /// Passing the offsets in reverse order creates a reverse selection.
+  void selectRange(int baseOffset, int extentOffset) {
+    _ensureActive();
+
+    final textLength = _document.text.length;
+
+    if (baseOffset < 0 ||
+        extentOffset < 0 ||
+        baseOffset > textLength ||
+        extentOffset > textLength) {
+      throw RangeError(
+        'Selection offsets must be within document bounds.',
+      );
+    }
+
+    setSelection(
+      EditorSelection(
+        baseOffset: baseOffset,
+        extentOffset: extentOffset,
+      ),
+    );
+  }
+
+  /// Duplicates the specified range immediately after the original text.
+  ///
+  /// The duplicate is selected after the operation.
+  void duplicateRange(int start, int end) {
+    _ensureActive();
+    _validateTextRange(start, end);
+
+    if (start == end) return;
+
+    final copiedText = _document.text.substring(start, end);
+    insertAt(end, copiedText);
+  }
+
+  /// Moves a text range to a destination in the original document.
+  ///
+  /// The destination is measured before the move takes place.
+  /// Moving into the selected range is rejected.
+  /// The moved text is selected after the operation.
+  void moveRange(int start, int end, int destination) {
+    _ensureActive();
+    _validateTextRange(start, end);
+
+    final currentText = _document.text;
+    final textLength = currentText.length;
+
+    if (destination < 0 || destination > textLength) {
+      throw RangeError(
+        'Destination must be within document bounds.',
+      );
+    }
+
+    if (start == end || destination == start || destination == end) {
+      return;
+    }
+
+    if (destination > start && destination < end) {
+      throw ArgumentError(
+        'Destination cannot be inside the moved range.',
+      );
+    }
+
+    final movedText = currentText.substring(start, end);
+    final adjustedDestination =
+        destination > end ? destination - (end - start) : destination;
+
+    final remainingText = currentText.replaceRange(start, end, '');
+    final updatedText = remainingText.replaceRange(
+      adjustedDestination,
+      adjustedDestination,
+      movedText,
+    );
+
+    if (updatedText == currentText) return;
+
+    _closeTypingGroup();
+    _recordCurrentState();
+    _applyTextChange(updatedText);
+
+    _selection = EditorSelection(
+      baseOffset: adjustedDestination,
+      extentOffset: adjustedDestination + movedText.length,
+    );
+    _selectionChanges.add(_selection);
+  }
+
   void _validateTextRange(int start, int end) {
     final textLength = _document.text.length;
 

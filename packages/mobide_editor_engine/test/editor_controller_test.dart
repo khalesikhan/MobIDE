@@ -554,5 +554,143 @@ void main() {
       expect(controller.document.revision, 0);
       expect(controller.canUndo, isFalse);
     });
+
+    test('copies a range without modifying the document', () {
+      final copied = controller.copyRange(6, 11);
+
+      expect(copied, 'world');
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('selects a range with forward offsets', () {
+      controller.selectRange(0, 5);
+
+      expect(controller.selection.baseOffset, 0);
+      expect(controller.selection.extentOffset, 5);
+      expect(controller.selection.start, 0);
+      expect(controller.selection.end, 5);
+    });
+
+    test('supports reverse text selection', () {
+      controller.selectRange(5, 0);
+
+      expect(controller.selection.baseOffset, 5);
+      expect(controller.selection.extentOffset, 0);
+      expect(controller.selection.start, 0);
+      expect(controller.selection.end, 5);
+      expect(controller.selection.isCollapsed, isFalse);
+    });
+
+    test('duplicates a range and supports undo and redo', () {
+      controller.duplicateRange(6, 11);
+
+      expect(controller.document.text, 'Hello worldworld');
+      expect(controller.selection.start, 11);
+      expect(controller.selection.end, 16);
+      expect(controller.document.revision, 1);
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world');
+
+      controller.redo();
+      expect(controller.document.text, 'Hello worldworld');
+    });
+
+    test('does not create history for an empty duplicate range', () {
+      controller.duplicateRange(3, 3);
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('moves a range forward in the document', () {
+      controller.moveRange(0, 5, 11);
+
+      expect(controller.document.text, ' worldHello');
+      expect(controller.selection.start, 6);
+      expect(controller.selection.end, 11);
+      expect(controller.document.revision, 1);
+    });
+
+    test('moves a range backward in the document', () {
+      controller.moveRange(6, 11, 0);
+
+      expect(controller.document.text, 'worldHello ');
+      expect(controller.selection.start, 0);
+      expect(controller.selection.end, 5);
+    });
+
+    test('move operation supports undo and redo', () {
+      controller.moveRange(0, 5, 11);
+
+      expect(controller.document.text, ' worldHello');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world');
+
+      controller.redo();
+      expect(controller.document.text, ' worldHello');
+      expect(controller.selection.start, 6);
+      expect(controller.selection.end, 11);
+    });
+
+    test('rejects moving a range into itself', () {
+      expect(
+        () => controller.moveRange(2, 8, 5),
+        throwsArgumentError,
+      );
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('rejects invalid move destinations', () {
+      expect(
+        () => controller.moveRange(0, 5, -1),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.moveRange(0, 5, 100),
+        throwsRangeError,
+      );
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('copy and selection reject invalid offsets', () {
+      expect(
+        () => controller.copyRange(-1, 2),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.selectRange(0, 100),
+        throwsRangeError,
+      );
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+    });
+
+    test('duplicate and move participate in a manual undo group', () {
+      controller.beginUndoGroup();
+      controller.duplicateRange(6, 11);
+      controller.moveRange(0, 5, 11);
+      controller.endUndoGroup();
+
+      expect(controller.document.text, ' worldHelloworld');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+    });
+
   });
 }
