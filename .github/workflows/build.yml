@@ -23,6 +23,7 @@ jobs:
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
+
           rm -rf tmp_app/lib
           cp -r lib tmp_app/lib
           cp -r assets tmp_app/assets
@@ -46,8 +47,8 @@ jobs:
 
           pubspec = Path("pubspec.yaml")
           content = pubspec.read_text()
-          needle = "  uses-material-design: true"
 
+          needle = "  uses-material-design: true"
           if content.count(needle) != 1:
               raise SystemExit("Flutter configuration line not found.")
 
@@ -84,9 +85,6 @@ jobs:
             android: true
             ios: false
             image_path: "assets/images/mobide_app_icon.png"
-            adaptive_icon_background: "#111A27"
-            adaptive_icon_foreground: "assets/images/mobide_app_icon.png"
-            adaptive_icon_foreground_inset: 9
             min_sdk_android: 21
           ICON
 
