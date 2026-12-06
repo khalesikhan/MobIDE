@@ -9,8 +9,14 @@ class EditorController {
   })  : _document = document,
         _selection = EditorSelection.collapsed(0);
 
+  static const int maxHistoryEntries = 100;
+  static const int maxHistoryCodeUnits = 2 * 1024 * 1024;
+
   EditorDocument _document;
   EditorSelection _selection;
+
+  final List<_EditorSnapshot> _undoHistory = [];
+  final List<_EditorSnapshot> _redoHistory = [];
 
   final StreamController<EditorDocument> _documentChanges =
       StreamController<EditorDocument>.broadcast();
@@ -32,8 +38,16 @@ class EditorController {
 
   bool get isDisposed => _isDisposed;
 
+  bool get canUndo => _undoHistory.isNotEmpty;
+
+  bool get canRedo => _redoHistory.isNotEmpty;
+
   void replaceText(String text) {
     _ensureActive();
+
+    if (text == _document.text) return;
+
+    _recordCurrentState();
 
     _document = _document.copyWith(
       text: text,
@@ -56,6 +70,12 @@ class EditorController {
     final currentText = _document.text;
     final start = _selection.start;
     final end = _selection.end;
+
+    if (currentText.substring(start, end) == replacement) {
+      return;
+    }
+
+    _recordCurrentState();
 
     final updatedText = currentText.replaceRange(
       start,
@@ -91,6 +111,102 @@ class EditorController {
     _selectionChanges.add(_selection);
   }
 
+  void undo() {
+    _ensureActive();
+
+    if (!canUndo) return;
+
+    final previous = _undoHistory.removeLast();
+
+    _pushHistory(
+      _redoHistory,
+      _createSnapshot(),
+    );
+
+    _restoreSnapshot(previous);
+  }
+
+  void redo() {
+    _ensureActive();
+
+    if (!canRedo) return;
+
+    final next = _redoHistory.removeLast();
+
+    _pushHistory(
+      _undoHistory,
+      _createSnapshot(),
+    );
+
+    _restoreSnapshot(next);
+  }
+
+  void _recordCurrentState() {
+    _redoHistory.clear();
+
+    _pushHistory(
+      _undoHistory,
+      _createSnapshot(),
+    );
+  }
+
+  _EditorSnapshot _createSnapshot() {
+    return _EditorSnapshot(
+      text: _document.text,
+      selection: _selection,
+    );
+  }
+
+  void _pushHistory(
+    List<_EditorSnapshot> history,
+    _EditorSnapshot snapshot,
+  ) {
+    history.add(snapshot);
+    _trimHistory();
+  }
+
+  void _trimHistory() {
+    var totalCodeUnits = 0;
+
+    for (final snapshot in _undoHistory) {
+      totalCodeUnits += snapshot.text.length;
+    }
+
+    for (final snapshot in _redoHistory) {
+      totalCodeUnits += snapshot.text.length;
+    }
+
+    while (_undoHistory.length + _redoHistory.length >
+            maxHistoryEntries ||
+        totalCodeUnits > maxHistoryCodeUnits) {
+      final List<_EditorSnapshot> target;
+
+      if (_undoHistory.isNotEmpty) {
+        target = _undoHistory;
+      } else if (_redoHistory.isNotEmpty) {
+        target = _redoHistory;
+      } else {
+        break;
+      }
+
+      final removed = target.removeAt(0);
+      totalCodeUnits -= removed.text.length;
+    }
+  }
+
+  void _restoreSnapshot(_EditorSnapshot snapshot) {
+    _document = _document.copyWith(
+      text: snapshot.text,
+      revision: _document.revision + 1,
+      updatedAt: DateTime.now(),
+    );
+
+    _documentChanges.add(_document);
+
+    _selection = snapshot.selection;
+    _selectionChanges.add(_selection);
+  }
+
   void _ensureActive() {
     if (_isDisposed) {
       throw StateError('EditorController has been disposed.');
@@ -102,9 +218,22 @@ class EditorController {
 
     _isDisposed = true;
 
+    _undoHistory.clear();
+    _redoHistory.clear();
+
     await Future.wait([
       _documentChanges.close(),
       _selectionChanges.close(),
     ]);
   }
+}
+
+class _EditorSnapshot {
+  const _EditorSnapshot({
+    required this.text,
+    required this.selection,
+  });
+
+  final String text;
+  final EditorSelection selection;
 }

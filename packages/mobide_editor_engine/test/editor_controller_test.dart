@@ -89,6 +89,75 @@ void main() {
       );
     });
 
+    test('undo restores the previous document', () {
+      controller.replaceText('MobIDE');
+
+      expect(controller.canUndo, isTrue);
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 2);
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isTrue);
+    });
+
+    test('redo restores the changed document', () {
+      controller.replaceText('MobIDE');
+      controller.undo();
+      controller.redo();
+
+      expect(controller.document.text, 'MobIDE');
+      expect(controller.document.revision, 3);
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('new edits clear redo history', () {
+      controller.replaceText('First');
+      controller.undo();
+
+      expect(controller.canRedo, isTrue);
+
+      controller.replaceText('Second');
+
+      expect(controller.document.text, 'Second');
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('undo restores the previous selection', () {
+      controller.setSelection(
+        const EditorSelection(
+          baseOffset: 6,
+          extentOffset: 11,
+        ),
+      );
+
+      controller.replaceSelection('MobIDE');
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.selection.baseOffset, 6);
+      expect(controller.selection.extentOffset, 11);
+    });
+
+    test('history is limited to the configured entry count', () {
+      for (var i = 0; i < EditorController.maxHistoryEntries + 10; i++) {
+        controller.replaceText('Text $i');
+      }
+
+      var undoCount = 0;
+
+      while (controller.canUndo) {
+        controller.undo();
+        undoCount++;
+      }
+
+      expect(
+        undoCount,
+        EditorController.maxHistoryEntries,
+      );
+    });
+
     test('does not allow operations after disposal', () async {
       await controller.dispose();
 
@@ -96,6 +165,16 @@ void main() {
 
       expect(
         () => controller.replaceText('Invalid'),
+        throwsStateError,
+      );
+
+      expect(
+        () => controller.undo(),
+        throwsStateError,
+      );
+
+      expect(
+        () => controller.redo(),
         throwsStateError,
       );
 
