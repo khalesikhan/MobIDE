@@ -80,7 +80,7 @@ void main() {
     test('rejects negative selection offsets', () {
       expect(
         () => controller.setSelection(
-          const EditorSelection(
+          EditorSelection(
             baseOffset: -1,
             extentOffset: 0,
           ),

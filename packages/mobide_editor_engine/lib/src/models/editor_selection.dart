@@ -2,8 +2,7 @@ class EditorSelection {
   const EditorSelection({
     required this.baseOffset,
     required this.extentOffset,
-  })  : assert(baseOffset >= 0),
-        assert(extentOffset >= 0);
+  });
 
   factory EditorSelection.collapsed(int offset) {
     return EditorSelection(
@@ -15,13 +14,11 @@ class EditorSelection {
   final int baseOffset;
   final int extentOffset;
 
-  int get start => baseOffset < extentOffset
-      ? baseOffset
-      : extentOffset;
+  int get start =>
+      baseOffset < extentOffset ? baseOffset : extentOffset;
 
-  int get end => baseOffset > extentOffset
-      ? baseOffset
-      : extentOffset;
+  int get end =>
+      baseOffset > extentOffset ? baseOffset : extentOffset;
 
   bool get isCollapsed => baseOffset == extentOffset;
 
