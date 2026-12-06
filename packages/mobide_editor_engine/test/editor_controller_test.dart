@@ -441,5 +441,118 @@ void main() {
 
       await controller.dispose();
     });
+
+    test('inserts text at an exact offset', () {
+      controller.insertAt(5, '!');
+
+      expect(controller.document.text, 'Hello! world');
+      expect(controller.selection.extentOffset, 6);
+      expect(controller.document.revision, 1);
+      expect(controller.canUndo, isTrue);
+    });
+
+    test('deletes text in the specified range', () {
+      controller.deleteRange(5, 11);
+
+      expect(controller.document.text, 'Hello');
+      expect(controller.selection.extentOffset, 5);
+      expect(controller.document.revision, 1);
+    });
+
+    test('replaces text in the specified range', () {
+      controller.replaceRange(6, 11, 'MobIDE');
+
+      expect(controller.document.text, 'Hello MobIDE');
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, 12);
+      expect(controller.document.revision, 1);
+    });
+
+    test('insert operation supports multiline text', () {
+      controller.insertAt(5, '\nMobIDE');
+
+      expect(controller.document.text, 'Hello\nMobIDE world');
+      expect(controller.selection.extentOffset, 12);
+    });
+
+    test('undo and redo work with range operations', () {
+      controller.insertAt(5, '!');
+
+      expect(controller.document.text, 'Hello! world');
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+
+      controller.redo();
+
+      expect(controller.document.text, 'Hello! world');
+    });
+
+    test('range operations inside a manual group create one undo entry', () {
+      controller.beginUndoGroup();
+
+      controller.insertAt(5, ' MobIDE');
+      controller.replaceRange(0, 5, 'Welcome');
+
+      controller.endUndoGroup();
+
+      expect(controller.document.text, 'Welcome MobIDE world');
+      expect(controller.canUndo, isTrue);
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('rejects invalid text ranges without changing the document', () {
+      expect(
+        () => controller.insertAt(-1, 'X'),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.deleteRange(5, 4),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.replaceRange(0, 100, 'X'),
+        throwsRangeError,
+      );
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('range edits clear the redo history', () {
+      controller.replaceText('First');
+      controller.undo();
+
+      expect(controller.canRedo, isTrue);
+
+      controller.insertAt(0, 'New ');
+
+      expect(controller.document.text, 'New Hello world');
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('empty insertion does not create an undo entry', () {
+      controller.insertAt(5, '');
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('replacing a range with identical text does not create history', () {
+      controller.replaceRange(0, 5, 'Hello');
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
   });
 }

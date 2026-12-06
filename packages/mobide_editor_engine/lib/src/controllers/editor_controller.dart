@@ -166,26 +166,40 @@ class EditorController {
   /// Use this for paste, replacement and other non-typing edits.
   void replaceSelection(String replacement) {
     _ensureActive();
+    replaceRange(_selection.start, _selection.end, replacement);
+  }
 
-    _closeTypingGroup();
+  /// Inserts text at a specific UTF-16 code unit offset.
+  void insertAt(int offset, String text) {
+    _ensureActive();
+    _validateTextRange(offset, offset);
+
+    if (text.isEmpty) return;
+
+    replaceRange(offset, offset, text);
+  }
+
+  /// Deletes text between [start] and [end].
+  void deleteRange(int start, int end) {
+    replaceRange(start, end, '');
+  }
+
+  /// Replaces text between [start] and [end].
+  ///
+  /// The resulting selection is collapsed after the inserted text.
+  /// The operation participates in an open manual undo group.
+  void replaceRange(int start, int end, String replacement) {
+    _ensureActive();
+    _validateTextRange(start, end);
 
     final currentText = _document.text;
-    final start = _selection.start;
-    final end = _selection.end;
 
     if (currentText.substring(start, end) == replacement) {
       return;
     }
 
-    if (isUndoGroupOpen) {
-      _recordCurrentState();
-    } else {
-      _redoHistory.clear();
-      _pushHistory(
-        _undoHistory,
-        _createSnapshot(),
-      );
-    }
+    _closeTypingGroup();
+    _recordCurrentState();
 
     final updatedText = currentText.replaceRange(
       start,
@@ -195,11 +209,27 @@ class EditorController {
 
     _applyTextChange(updatedText);
 
-    _selection = EditorSelection.collapsed(
+    final nextSelection = EditorSelection.collapsed(
       start + replacement.length,
     );
 
-    _selectionChanges.add(_selection);
+    if (nextSelection.baseOffset != _selection.baseOffset ||
+        nextSelection.extentOffset != _selection.extentOffset) {
+      _selection = nextSelection;
+      _selectionChanges.add(_selection);
+    }
+  }
+
+  void _validateTextRange(int start, int end) {
+    final textLength = _document.text.length;
+
+    if (start < 0 ||
+        end < start ||
+        end > textLength) {
+      throw RangeError(
+        'Text range must satisfy 0 <= start <= end <= document length.',
+      );
+    }
   }
 
   void setSelection(EditorSelection selection) {
