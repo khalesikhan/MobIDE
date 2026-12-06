@@ -593,9 +593,13 @@ void main() {
 
       controller.undo();
       expect(controller.document.text, 'Hello world');
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, 0);
 
       controller.redo();
       expect(controller.document.text, 'Hello worldworld');
+      expect(controller.selection.start, 11);
+      expect(controller.selection.end, 16);
     });
 
     test('does not create history for an empty duplicate range', () {

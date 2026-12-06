@@ -266,6 +266,13 @@ class EditorController {
 
     final copiedText = _document.text.substring(start, end);
     insertAt(end, copiedText);
+
+    setSelection(
+      EditorSelection(
+        baseOffset: end,
+        extentOffset: end + copiedText.length,
+      ),
+    );
   }
 
   /// Moves a text range to a destination in the original document.
