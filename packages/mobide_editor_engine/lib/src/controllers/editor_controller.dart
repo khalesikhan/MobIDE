@@ -332,6 +332,153 @@ class EditorController {
   /// Moves the cursor one Unicode code point to the left.
   ///
   /// CRLF line endings are treated as one logical newline.
+  /// Adds an indentation unit to every affected line.
+  ///
+  /// A collapsed selection affects only the current line.
+  /// A non-collapsed selection affects every line touched by its range.
+  /// The original selection direction is preserved.
+  void indentLines({String indent = '  '}) {
+    _changeLineIndentation(indent: indent, isIndent: true);
+  }
+
+  /// Removes one indentation unit from every affected line.
+  ///
+  /// A leading tab is removed as one unit. Otherwise, up to
+  /// [indent.length] leading spaces are removed.
+  void outdentLines({String indent = '  '}) {
+    _changeLineIndentation(indent: indent, isIndent: false);
+  }
+
+  void _changeLineIndentation({
+    required String indent,
+    required bool isIndent,
+  }) {
+    _ensureActive();
+
+    if (indent.isEmpty || !RegExp(r'^[ \t]+$').hasMatch(indent)) {
+      throw ArgumentError.value(
+        indent,
+        'indent',
+        'Indent must contain only spaces or tabs.',
+      );
+    }
+
+    final text = _document.text;
+    final selection = _selection;
+
+    final firstLineStart = _lineStartOffset(text, selection.start);
+    final lastRelevantOffset = selection.isCollapsed
+        ? selection.extentOffset
+        : selection.end - 1;
+    final lastLineStart = _lineStartOffset(text, lastRelevantOffset);
+
+    final lineStarts = <int>[0];
+
+    for (var index = 0; index < text.length; index++) {
+      final codeUnit = text.codeUnitAt(index);
+
+      if (codeUnit == 0x0D) {
+        if (index + 1 < text.length &&
+            text.codeUnitAt(index + 1) == 0x0A) {
+          index++;
+        }
+        lineStarts.add(index + 1);
+      } else if (codeUnit == 0x0A) {
+        lineStarts.add(index + 1);
+      }
+    }
+
+    final edits = <({int start, int removeCount, String insert})>[];
+
+    for (final lineStart in lineStarts) {
+      if (lineStart < firstLineStart || lineStart > lastLineStart) {
+        continue;
+      }
+
+      if (isIndent) {
+        edits.add((
+          start: lineStart,
+          removeCount: 0,
+          insert: indent,
+        ));
+        continue;
+      }
+
+      var removeCount = 0;
+
+      if (lineStart < text.length &&
+          text.codeUnitAt(lineStart) == 0x09) {
+        removeCount = 1;
+      } else {
+        while (removeCount < indent.length &&
+            lineStart + removeCount < text.length &&
+            text.codeUnitAt(lineStart + removeCount) == 0x20) {
+          removeCount++;
+        }
+      }
+
+      if (removeCount > 0) {
+        edits.add((
+          start: lineStart,
+          removeCount: removeCount,
+          insert: '',
+        ));
+      }
+    }
+
+    if (edits.isEmpty) return;
+
+    final buffer = StringBuffer();
+    var textOffset = 0;
+
+    for (final edit in edits) {
+      buffer.write(text.substring(textOffset, edit.start));
+      buffer.write(edit.insert);
+      textOffset = edit.start + edit.removeCount;
+    }
+
+    buffer.write(text.substring(textOffset));
+    final updatedText = buffer.toString();
+
+    if (updatedText == text) return;
+
+    int mapOffset(int offset) {
+      var accumulatedDelta = 0;
+
+      for (final edit in edits) {
+        if (offset < edit.start) break;
+
+        if (edit.removeCount == 0) {
+          accumulatedDelta += edit.insert.length;
+          continue;
+        }
+
+        if (offset == edit.start) continue;
+
+        if (offset < edit.start + edit.removeCount) {
+          return edit.start + accumulatedDelta;
+        }
+
+        accumulatedDelta -= edit.removeCount;
+      }
+
+      return offset + accumulatedDelta;
+    }
+
+    final nextSelection = EditorSelection(
+      baseOffset: mapOffset(selection.baseOffset),
+      extentOffset: mapOffset(selection.extentOffset),
+    );
+
+    _closeTypingGroup();
+    _recordCurrentState();
+    _applyTextChange(updatedText);
+
+    _selection = nextSelection;
+    _selectionChanges.add(_selection);
+    _preferredColumn = null;
+  }
+
   void moveLeft({bool extendSelection = false}) {
     _ensureActive();
     _preferredColumn = null;

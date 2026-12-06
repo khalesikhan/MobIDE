@@ -833,6 +833,164 @@ void main() {
       expect(controller.canUndo, isFalse);
     });
 
+    group('line indentation', () {
+      test('indents the current line when selection is collapsed', () {
+        controller.setSelection(EditorSelection.collapsed(5));
+
+        controller.indentLines();
+
+        expect(controller.document.text, '  Hello world');
+        expect(controller.selection.extentOffset, 7);
+        expect(controller.document.revision, 1);
+      });
+
+      test('indents every line touched by a partial selection', () {
+        controller.replaceText('one\ntwo\nthree');
+        controller.selectRange(1, 7);
+
+        controller.indentLines();
+
+        expect(
+          controller.document.text,
+          '  one\n  two\nthree',
+        );
+        expect(controller.selection.baseOffset, 3);
+        expect(controller.selection.extentOffset, 11);
+      });
+
+      test('does not indent the next line when selection ends at its start', () {
+        controller.replaceText('one\ntwo');
+        controller.selectRange(0, 4);
+
+        controller.indentLines();
+
+        expect(controller.document.text, '  one\ntwo');
+      });
+
+      test('preserves reverse selection direction', () {
+        controller.replaceText('one\ntwo\nthree');
+        controller.selectRange(7, 1);
+
+        controller.indentLines();
+
+        expect(controller.document.text, '  one\n  two\nthree');
+        expect(controller.selection.baseOffset, 11);
+        expect(controller.selection.extentOffset, 3);
+      });
+
+      test('outdents spaces and tabs without changing line content', () {
+        controller.replaceText('  one\n\ttwo\n three');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.outdentLines();
+
+        expect(controller.document.text, 'one\ntwo\nthree');
+        expect(controller.selection.baseOffset, 0);
+        expect(controller.selection.extentOffset, 13);
+      });
+
+      test('uses the configured indentation width', () {
+        controller.replaceText('    first\n    second');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.outdentLines(indent: '    ');
+
+        expect(controller.document.text, 'first\nsecond');
+      });
+
+      test('supports custom indentation when indenting', () {
+        controller.replaceText('first\nsecond');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.indentLines(indent: '\t');
+
+        expect(controller.document.text, '\tfirst\n\tsecond');
+      });
+
+      test('preserves LF, CRLF and CR line endings', () {
+        controller.replaceText('a\r\nb\rc\r');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.indentLines(indent: '  ');
+
+        expect(controller.document.text, '  a\r\n  b\r  c\r');
+      });
+
+      test('supports empty lines', () {
+        controller.replaceText('first\n\nlast');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.indentLines();
+
+        expect(controller.document.text, '  first\n  \n  last');
+      });
+
+      test('one undo restores the entire indentation operation', () {
+        controller.replaceText('one\ntwo\nthree');
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.indentLines();
+
+        expect(controller.document.text, '  one\n  two\n  three');
+
+        controller.undo();
+
+        expect(controller.document.text, 'one\ntwo\nthree');
+        expect(controller.selection.baseOffset, 0);
+        expect(controller.selection.extentOffset, 13);
+
+        controller.redo();
+
+        expect(controller.document.text, '  one\n  two\n  three');
+      });
+
+      test('outdent does not create history when no indentation exists', () {
+        controller.selectRange(0, controller.document.text.length);
+
+        controller.outdentLines();
+
+        expect(controller.document.text, 'Hello world');
+        expect(controller.canUndo, isFalse);
+        expect(controller.canRedo, isFalse);
+        expect(controller.document.revision, 0);
+      });
+
+      test('indentation participates in a manual undo group', () {
+        controller.replaceText('one\ntwo');
+        controller.beginUndoGroup();
+
+        controller.indentLines();
+        controller.endUndoGroup();
+
+        expect(controller.document.text, '  one\n  two');
+
+        controller.undo();
+
+        expect(controller.document.text, 'one\ntwo');
+      });
+
+      test('rejects invalid indentation values', () {
+        expect(
+          () => controller.indentLines(indent: ''),
+          throwsArgumentError,
+        );
+
+        expect(
+          () => controller.outdentLines(indent: '\n'),
+          throwsArgumentError,
+        );
+
+        expect(
+          () => controller.indentLines(indent: '>'),
+          throwsArgumentError,
+        );
+
+        expect(controller.document.text, 'Hello world');
+        expect(controller.document.revision, 0);
+        expect(controller.canUndo, isFalse);
+      });
+    });
+
     test('moves a range forward in the document', () {
       controller.moveRange(0, 5, 11);
 
