@@ -1065,6 +1065,124 @@ void main() {
       expect(controller.document.revision, 0);
     });
 
+
+    group('auto indentation', () {
+      test('inserts a new line and preserves leading spaces', () {
+        controller.replaceText('  hello');
+        controller.setSelection(EditorSelection.collapsed(7));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, '  hello\n  ');
+        expect(controller.selection.extentOffset, 10);
+      });
+
+      test('preserves tab indentation', () {
+        controller.replaceText('\t\thello');
+        controller.setSelection(EditorSelection.collapsed(7));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, '\t\thello\n\t\t');
+      });
+
+      test('splits the line at the cursor and copies indentation', () {
+        controller.replaceText('    helloWorld');
+        controller.setSelection(EditorSelection.collapsed(9));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, '    hello\n    World');
+        expect(controller.selection.extentOffset, 14);
+      });
+
+      test('replaces selected text with a new line', () {
+        controller.replaceText('  hello world');
+        controller.selectRange(7, 13);
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, '  hello\n  ');
+        expect(controller.selection.isCollapsed, isTrue);
+      });
+
+      test('uses LF when the document has no existing line ending', () {
+        controller.replaceText('first');
+        controller.setSelection(EditorSelection.collapsed(5));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, 'first\n');
+      });
+
+      test('preserves CRLF line endings', () {
+        controller.replaceText('first\r\nsecond');
+        controller.setSelection(EditorSelection.collapsed(5));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, 'first\r\n\r\nsecond');
+      });
+
+      test('preserves CR line endings', () {
+        controller.replaceText('first\rsecond');
+        controller.setSelection(EditorSelection.collapsed(5));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, 'first\r\rsecond');
+      });
+
+      test('supports an empty document', () {
+        controller.replaceText('');
+        controller.insertNewLine();
+
+        expect(controller.document.text, '\n');
+        expect(controller.selection.extentOffset, 1);
+      });
+
+      test('one undo restores the original text and redo reapplies Enter', () {
+        controller.replaceText('  hello');
+        controller.setSelection(EditorSelection.collapsed(7));
+
+        controller.insertNewLine();
+
+        expect(controller.document.text, '  hello\n  ');
+
+        controller.undo();
+        expect(controller.document.text, '  hello');
+
+        controller.redo();
+        expect(controller.document.text, '  hello\n  ');
+      });
+
+      test('participates in a manual undo group', () {
+        controller.replaceText('  hello');
+        controller.beginUndoGroup();
+
+        controller.setSelection(EditorSelection.collapsed(7));
+        controller.insertNewLine();
+
+        controller.endUndoGroup();
+
+        expect(controller.document.text, '  hello\n  ');
+
+        controller.undo();
+        expect(controller.document.text, '  hello');
+      });
+
+      test('Enter closes the current typing group', () {
+        controller.setSelection(EditorSelection.collapsed(11));
+        controller.insertText('!');
+        expect(controller.isTypingGroupOpen, isTrue);
+
+        controller.insertNewLine();
+
+        expect(controller.isTypingGroupOpen, isFalse);
+        expect(controller.document.text, 'Hello world!\n');
+      });
+    });
+
     test('duplicate and move participate in a manual undo group', () {
       controller.beginUndoGroup();
       controller.duplicateRange(6, 11);

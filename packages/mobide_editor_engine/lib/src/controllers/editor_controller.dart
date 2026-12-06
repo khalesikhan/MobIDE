@@ -143,6 +143,67 @@ class EditorController {
     _restartTypingGroupTimer();
   }
 
+  /// Inserts a line break and preserves the current line indentation.
+  ///
+  /// The operation replaces the current selection, if any, and is recorded
+  /// as one undoable edit.
+  void insertNewLine() {
+    _ensureActive();
+
+    final text = _document.text;
+    final start = _selection.start;
+    final end = _selection.end;
+
+    final lineStart = _lineStartOffset(text, start);
+    final lineEnd = _lineEndOffset(text, start);
+
+    var indentationEnd = lineStart;
+
+    while (indentationEnd < lineEnd) {
+      final codeUnit = text.codeUnitAt(indentationEnd);
+
+      if (codeUnit != 0x20 && codeUnit != 0x09) {
+        break;
+      }
+
+      indentationEnd++;
+    }
+
+    final indentation = text.substring(lineStart, indentationEnd);
+
+    String lineEnding;
+
+    if (lineEnd < text.length) {
+      final breakLength = _lineBreakLengthAt(text, lineEnd);
+      lineEnding = text.substring(lineEnd, lineEnd + breakLength);
+    } else {
+      lineEnding = _defaultLineEnding(text);
+    }
+
+    replaceRange(start, end, '$lineEnding$indentation');
+  }
+
+  String _defaultLineEnding(String text) {
+    for (var index = 0; index < text.length; index++) {
+      final codeUnit = text.codeUnitAt(index);
+
+      if (codeUnit == 0x0D) {
+        if (index + 1 < text.length &&
+            text.codeUnitAt(index + 1) == 0x0A) {
+          return '\r\n';
+        }
+
+        return '\r';
+      }
+
+      if (codeUnit == 0x0A) {
+        return '\n';
+      }
+    }
+
+    return '\n';
+  }
+
   /// Replaces the complete document as one independent operation.
   void replaceText(String text) {
     _ensureActive();
