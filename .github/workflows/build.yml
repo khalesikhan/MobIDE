@@ -109,9 +109,8 @@ jobs:
           flutter pub add material_ui
           flutter pub add intl
           flutter pub add shared_preferences
+          flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons
-          flutter pub add code_forge:12.1.0
-          flutter pub add re_highlight
 
           cat > flutter_launcher_icons.yaml <<'ICON'
           flutter_launcher_icons:

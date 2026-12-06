@@ -1,0 +1,250 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:mobide_editor_engine/mobide_editor_engine.dart';
+
+class FlutterTextEditorAdapter implements EditorEngineAdapter {
+  EditorController? _engine;
+  TextEditingController? _textController;
+
+  StreamSubscription<EditorDocument>? _documentSubscription;
+  StreamSubscription<EditorSelection>? _selectionSubscription;
+
+  TextEditingValue _lastValue = TextEditingValue.empty;
+  bool _isSyncing = false;
+  bool _isDetached = false;
+
+  TextEditingController get textController {
+    final controller = _textController;
+    if (controller == null || _isDetached) {
+      throw StateError('Editor adapter is not attached.');
+    }
+    return controller;
+  }
+
+  @override
+  String get adapterName => 'FlutterTextEditorAdapter';
+
+  @override
+  Future<void> attach(EditorController controller) async {
+    if (_engine != null || _isDetached) {
+      throw StateError('Adapter can only be attached once.');
+    }
+
+    _engine = controller;
+    _textController = TextEditingController(
+      text: controller.document.text,
+    );
+
+    _lastValue = _textController!.value;
+
+    _textController!.addListener(_handleFlutterValueChanged);
+
+    _documentSubscription = controller.documentChanges.listen(
+      _handleDocumentChanged,
+    );
+
+    _selectionSubscription = controller.selectionChanges.listen(
+      _handleSelectionChanged,
+    );
+  }
+
+  void _handleFlutterValueChanged() {
+    if (_isSyncing || _isDetached) return;
+
+    final engine = _engine;
+    final textController = _textController;
+
+    if (engine == null || textController == null) return;
+
+    final currentValue = textController.value;
+    final previousValue = _lastValue;
+
+    if (currentValue.text != previousValue.text) {
+      _applyTextChange(
+        engine,
+        previousValue,
+        currentValue,
+      );
+    } else {
+      _applySelectionChange(engine, currentValue.selection);
+    }
+
+    _lastValue = textController.value;
+  }
+
+  void _applyTextChange(
+    EditorController engine,
+    TextEditingValue previous,
+    TextEditingValue current,
+  ) {
+    final oldText = previous.text;
+    final newText = current.text;
+
+    var prefix = 0;
+    final commonLength = oldText.length < newText.length
+        ? oldText.length
+        : newText.length;
+
+    while (prefix < commonLength &&
+        oldText.codeUnitAt(prefix) == newText.codeUnitAt(prefix)) {
+      prefix++;
+    }
+
+    var suffix = 0;
+
+    while (suffix < oldText.length - prefix &&
+        suffix < newText.length - prefix &&
+        oldText.codeUnitAt(oldText.length - suffix - 1) ==
+            newText.codeUnitAt(newText.length - suffix - 1)) {
+      suffix++;
+    }
+
+    final removedEnd = oldText.length - suffix;
+    final insertedEnd = newText.length - suffix;
+    final insertedText = newText.substring(prefix, insertedEnd);
+
+    final oldSelection = previous.selection;
+
+    if (oldSelection.isValid &&
+        oldSelection.baseOffset >= 0 &&
+        oldSelection.extentOffset >= 0 &&
+        oldSelection.baseOffset <= oldText.length &&
+        oldSelection.extentOffset <= oldText.length) {
+      engine.selectRange(
+        oldSelection.baseOffset,
+        oldSelection.extentOffset,
+      );
+    }
+
+    final isEnter = insertedText == '\n' &&
+        engine.selection.start == prefix &&
+        engine.selection.end == removedEnd;
+
+    if (isEnter) {
+      // The engine calculates the correct caret position after
+      // inserting the inherited indentation. Do not overwrite it
+      // with Flutter's pre-indentation selection.
+      engine.insertNewLine();
+    } else {
+      if (prefix == removedEnd && insertedText.isNotEmpty) {
+        engine.insertText(insertedText);
+      } else {
+        engine.replaceRange(prefix, removedEnd, insertedText);
+      }
+
+      _applySelectionChange(engine, current.selection);
+    }
+  }
+
+  void _applySelectionChange(
+    EditorController engine,
+    TextSelection selection,
+  ) {
+    if (!selection.isValid ||
+        selection.baseOffset < 0 ||
+        selection.extentOffset < 0 ||
+        selection.baseOffset > engine.document.text.length ||
+        selection.extentOffset > engine.document.text.length) {
+      return;
+    }
+
+    engine.selectRange(
+      selection.baseOffset,
+      selection.extentOffset,
+    );
+  }
+
+  void _handleDocumentChanged(EditorDocument document) {
+    if (_isDetached) return;
+
+    final engine = _engine;
+    final textController = _textController;
+
+    if (engine == null || textController == null) return;
+    if (textController.text == document.text) return;
+
+    final selection = engine.selection;
+    final length = document.text.length;
+
+    final base = selection.baseOffset.clamp(0, length).toInt();
+    final extent = selection.extentOffset.clamp(0, length).toInt();
+
+    _isSyncing = true;
+
+    try {
+      textController.value = TextEditingValue(
+        text: document.text,
+        selection: TextSelection(
+          baseOffset: base,
+          extentOffset: extent,
+        ),
+      );
+
+      _lastValue = textController.value;
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  void _handleSelectionChanged(EditorSelection selection) {
+    if (_isDetached || _isSyncing) return;
+
+    final textController = _textController;
+    if (textController == null) return;
+
+    final length = textController.text.length;
+
+    final base = selection.baseOffset.clamp(0, length).toInt();
+    final extent = selection.extentOffset.clamp(0, length).toInt();
+
+    final current = textController.value;
+
+    if (current.selection.baseOffset == base &&
+        current.selection.extentOffset == extent) {
+      return;
+    }
+
+    _isSyncing = true;
+
+    try {
+      textController.value = current.copyWith(
+        selection: TextSelection(
+          baseOffset: base,
+          extentOffset: extent,
+        ),
+        composing: TextRange.empty,
+      );
+
+      _lastValue = textController.value;
+    } finally {
+      _isSyncing = false;
+    }
+  }
+
+  @override
+  Future<void> detach() async {
+    if (_isDetached) return;
+
+    _isDetached = true;
+
+    final textController = _textController;
+
+    textController?.removeListener(_handleFlutterValueChanged);
+
+    await Future.wait([
+      if (_documentSubscription != null)
+        _documentSubscription!.cancel(),
+      if (_selectionSubscription != null)
+        _selectionSubscription!.cancel(),
+    ]);
+
+    textController?.dispose();
+
+    _textController = null;
+    _documentSubscription = null;
+    _selectionSubscription = null;
+    _engine = null;
+  }
+}
