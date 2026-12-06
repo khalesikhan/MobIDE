@@ -5,7 +5,34 @@ on:
   workflow_dispatch:
 
 jobs:
+  test-editor-engine:
+    name: Test independent editor engine
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Show Dart version
+        run: dart --version
+
+      - name: Get engine dependencies
+        working-directory: packages/mobide_editor_engine
+        run: dart pub get
+
+      - name: Analyze engine
+        working-directory: packages/mobide_editor_engine
+        run: dart analyze
+
+      - name: Run engine tests
+        working-directory: packages/mobide_editor_engine
+        run: dart test
+
   build:
+    needs: test-editor-engine
     runs-on: ubuntu-latest
 
     steps:
