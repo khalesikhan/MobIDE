@@ -957,6 +957,7 @@ void main() {
 
       test('indentation participates in a manual undo group', () {
         controller.replaceText('one\ntwo');
+        controller.selectRange(0, controller.document.text.length);
         controller.beginUndoGroup();
 
         controller.indentLines();
