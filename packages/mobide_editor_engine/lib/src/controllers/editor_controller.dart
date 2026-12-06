@@ -24,6 +24,9 @@ class EditorController {
   final StreamController<EditorSelection> _selectionChanges =
       StreamController<EditorSelection>.broadcast();
 
+  int _undoGroupDepth = 0;
+  _EditorSnapshot? _undoGroupSnapshot;
+
   bool _isDisposed = false;
 
   EditorDocument get document => _document;
@@ -38,9 +41,37 @@ class EditorController {
 
   bool get isDisposed => _isDisposed;
 
-  bool get canUndo => _undoHistory.isNotEmpty;
+  bool get canUndo =>
+      !isUndoGroupOpen && _undoHistory.isNotEmpty;
 
-  bool get canRedo => _redoHistory.isNotEmpty;
+  bool get canRedo =>
+      !isUndoGroupOpen && _redoHistory.isNotEmpty;
+
+  bool get isUndoGroupOpen => _undoGroupDepth > 0;
+
+  void beginUndoGroup() {
+    _ensureActive();
+    _undoGroupDepth++;
+  }
+
+  void endUndoGroup() {
+    _ensureActive();
+
+    if (_undoGroupDepth == 0) {
+      throw StateError('No undo group is currently open.');
+    }
+
+    _undoGroupDepth--;
+
+    if (_undoGroupDepth == 0) {
+      final snapshot = _undoGroupSnapshot;
+      _undoGroupSnapshot = null;
+
+      if (snapshot != null) {
+        _pushHistory(_undoHistory, snapshot);
+      }
+    }
+  }
 
   void replaceText(String text) {
     _ensureActive();
@@ -113,6 +144,7 @@ class EditorController {
 
   void undo() {
     _ensureActive();
+    _ensureUndoGroupClosed();
 
     if (!canUndo) return;
 
@@ -128,6 +160,7 @@ class EditorController {
 
   void redo() {
     _ensureActive();
+    _ensureUndoGroupClosed();
 
     if (!canRedo) return;
 
@@ -142,6 +175,15 @@ class EditorController {
   }
 
   void _recordCurrentState() {
+    if (_undoGroupDepth > 0) {
+      if (_undoGroupSnapshot == null) {
+        _redoHistory.clear();
+        _undoGroupSnapshot = _createSnapshot();
+      }
+
+      return;
+    }
+
     _redoHistory.clear();
 
     _pushHistory(
@@ -207,6 +249,14 @@ class EditorController {
     _selectionChanges.add(_selection);
   }
 
+  void _ensureUndoGroupClosed() {
+    if (isUndoGroupOpen) {
+      throw StateError(
+        'Undo and redo are unavailable while an undo group is open.',
+      );
+    }
+  }
+
   void _ensureActive() {
     if (_isDisposed) {
       throw StateError('EditorController has been disposed.');
@@ -217,6 +267,9 @@ class EditorController {
     if (_isDisposed) return;
 
     _isDisposed = true;
+
+    _undoGroupDepth = 0;
+    _undoGroupSnapshot = null;
 
     _undoHistory.clear();
     _redoHistory.clear();

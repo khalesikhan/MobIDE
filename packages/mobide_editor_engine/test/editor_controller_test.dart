@@ -141,7 +141,9 @@ void main() {
     });
 
     test('history is limited to the configured entry count', () {
-      for (var i = 0; i < EditorController.maxHistoryEntries + 10; i++) {
+      for (var i = 0;
+          i < EditorController.maxHistoryEntries + 10;
+          i++) {
         controller.replaceText('Text $i');
       }
 
@@ -158,6 +160,123 @@ void main() {
       );
     });
 
+    test('groups multiple edits into one undo operation', () {
+      controller.beginUndoGroup();
+
+      controller.replaceText('First');
+      controller.replaceText('Second');
+      controller.replaceText('Third');
+
+      expect(controller.isUndoGroupOpen, isTrue);
+      expect(controller.canUndo, isFalse);
+
+      controller.endUndoGroup();
+
+      expect(controller.isUndoGroupOpen, isFalse);
+      expect(controller.canUndo, isTrue);
+      expect(controller.document.text, 'Third');
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isTrue);
+    });
+
+    test('redo restores all grouped edits', () {
+      controller.beginUndoGroup();
+
+      controller.replaceText('First');
+      controller.replaceText('Second');
+
+      controller.endUndoGroup();
+
+      controller.undo();
+      controller.redo();
+
+      expect(controller.document.text, 'Second');
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('nested groups create only one history entry', () {
+      controller.beginUndoGroup();
+
+      controller.replaceText('First');
+
+      controller.beginUndoGroup();
+      controller.replaceText('Second');
+      controller.endUndoGroup();
+
+      controller.replaceText('Third');
+
+      expect(controller.isUndoGroupOpen, isTrue);
+
+      controller.endUndoGroup();
+
+      controller.undo();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('empty groups do not create history entries', () {
+      controller.beginUndoGroup();
+      controller.endUndoGroup();
+
+      expect(controller.canUndo, isFalse);
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('undo availability is disabled while a group is open', () {
+      controller.replaceText('First');
+      controller.replaceText('Second');
+
+      expect(controller.canUndo, isTrue);
+
+      controller.beginUndoGroup();
+
+      expect(controller.canUndo, isFalse);
+
+      controller.replaceText('Third');
+      controller.endUndoGroup();
+
+      expect(controller.canUndo, isTrue);
+      expect(controller.document.text, 'Third');
+    });
+
+    test('redo availability is disabled while a group is open', () {
+      controller.replaceText('First');
+      controller.undo();
+
+      expect(controller.canRedo, isTrue);
+
+      controller.beginUndoGroup();
+
+      expect(controller.canRedo, isFalse);
+
+      controller.replaceText('Second');
+      controller.endUndoGroup();
+
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('ending a group without beginning it throws', () {
+      expect(
+        controller.endUndoGroup,
+        throwsStateError,
+      );
+    });
+
+    test('undo and redo are rejected while a group is open', () {
+      controller.beginUndoGroup();
+      controller.replaceText('Changed');
+
+      expect(controller.undo, throwsStateError);
+      expect(controller.redo, throwsStateError);
+
+      controller.endUndoGroup();
+    });
+
     test('does not allow operations after disposal', () async {
       await controller.dispose();
 
@@ -169,12 +288,22 @@ void main() {
       );
 
       expect(
-        () => controller.undo(),
+        controller.undo,
         throwsStateError,
       );
 
       expect(
-        () => controller.redo(),
+        controller.redo,
+        throwsStateError,
+      );
+
+      expect(
+        controller.beginUndoGroup,
+        throwsStateError,
+      );
+
+      expect(
+        controller.endUndoGroup,
         throwsStateError,
       );
 
