@@ -18,6 +18,229 @@ void main() {
       await controller.dispose();
     });
 
+
+    test('moves cursor left and right', () {
+      controller.setSelection(EditorSelection.collapsed(5));
+
+      controller.moveLeft();
+      expect(controller.selection.extentOffset, 4);
+
+      controller.moveRight();
+      expect(controller.selection.extentOffset, 5);
+    });
+
+    test('does not move beyond document boundaries', () {
+      controller.moveLeft();
+      expect(controller.selection.extentOffset, 0);
+
+      controller.setSelection(EditorSelection.collapsed(11));
+      controller.moveRight();
+      expect(controller.selection.extentOffset, 11);
+    });
+
+    test('moves over a Unicode surrogate pair safely', () {
+      controller.replaceText('A😀B');
+
+      controller.setSelection(EditorSelection.collapsed(3));
+      controller.moveLeft();
+      expect(controller.selection.extentOffset, 1);
+
+      controller.moveRight();
+      expect(controller.selection.extentOffset, 3);
+    });
+
+    test('collapses a selection when moving left or right', () {
+      controller.selectRange(2, 8);
+
+      controller.moveLeft();
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, 2);
+
+      controller.selectRange(2, 8);
+      controller.moveRight();
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, 8);
+    });
+
+    test('extends selection while moving', () {
+      controller.setSelection(EditorSelection.collapsed(2));
+
+      controller.moveRight(extendSelection: true);
+      expect(controller.selection.baseOffset, 2);
+      expect(controller.selection.extentOffset, 3);
+
+      controller.moveRight(extendSelection: true);
+      expect(controller.selection.baseOffset, 2);
+      expect(controller.selection.extentOffset, 4);
+    });
+
+    test('moves by whitespace-delimited words', () {
+      controller.replaceText('Hello world again');
+      controller.setSelection(EditorSelection.collapsed(11));
+
+      controller.moveWordLeft();
+      expect(controller.selection.extentOffset, 6);
+
+      controller.moveWordRight();
+      expect(controller.selection.extentOffset, 12);
+    });
+
+    test('moves to line start and line end', () {
+      controller.replaceText('first line\nsecond line');
+      controller.setSelection(EditorSelection.collapsed(16));
+
+      controller.moveToLineStart();
+      expect(controller.selection.extentOffset, 11);
+
+      controller.moveToLineEnd();
+      expect(controller.selection.extentOffset, 22);
+    });
+
+    test('handles Windows CRLF line endings', () {
+      controller.replaceText('ab\r\ncd');
+      controller.setSelection(EditorSelection.collapsed(5));
+
+      controller.moveToLineStart();
+      expect(controller.selection.extentOffset, 4);
+
+      controller.moveToLineEnd();
+      expect(controller.selection.extentOffset, 6);
+    });
+
+    test('moves across CRLF as one logical newline', () {
+      controller.replaceText('a\r\nb');
+      controller.setSelection(EditorSelection.collapsed(3));
+
+      controller.moveLeft();
+      expect(controller.selection.extentOffset, 1);
+
+      controller.moveRight();
+      expect(controller.selection.extentOffset, 3);
+    });
+
+    test('handles legacy CR line endings', () {
+      controller.replaceText('ab\rcd');
+      controller.setSelection(EditorSelection.collapsed(4));
+
+      controller.moveToLineStart();
+      expect(controller.selection.extentOffset, 3);
+
+      controller.moveToLineEnd();
+      expect(controller.selection.extentOffset, 5);
+    });
+
+    test('moves vertically with CRLF line endings', () {
+      controller.replaceText('abc\r\nxy\r\nabcdef');
+      controller.setSelection(EditorSelection.collapsed(2));
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 7);
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 11);
+    });
+
+    test('moves vertically with CR line endings', () {
+      controller.replaceText('abc\rxy\rabcdef');
+      controller.setSelection(EditorSelection.collapsed(2));
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 6);
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 9);
+    });
+
+    test('recognizes Unicode whitespace between words', () {
+      controller.replaceText('one\u00A0two\u2003three');
+      controller.setSelection(EditorSelection.collapsed(8));
+
+      controller.moveWordLeft();
+      expect(controller.selection.extentOffset, 4);
+
+      controller.moveWordRight();
+      expect(controller.selection.extentOffset, 8);
+    });
+
+    test('moves vertically between lines', () {
+      controller.replaceText('abcd\nxy\nabcdef');
+      controller.setSelection(EditorSelection.collapsed(3));
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 7);
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 11);
+    });
+
+    test('preserves preferred column across short lines', () {
+      controller.replaceText('abcdef\nxy\nabcdef');
+      controller.setSelection(EditorSelection.collapsed(5));
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 9);
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 15);
+    });
+
+
+    test('moves upward and preserves preferred column', () {
+      controller.replaceText('abcde\nxy\nabcdef');
+      controller.setSelection(EditorSelection.collapsed(12));
+
+      controller.moveUp();
+      expect(controller.selection.extentOffset, 8);
+
+      controller.moveUp();
+      expect(controller.selection.extentOffset, 3);
+    });
+
+    test('does not move vertically beyond document boundaries', () {
+      controller.replaceText('abc\ndef');
+      controller.setSelection(EditorSelection.collapsed(1));
+
+      controller.moveUp();
+      expect(controller.selection.extentOffset, 1);
+
+      controller.setSelection(EditorSelection.collapsed(6));
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 6);
+    });
+
+    test('preserves preferred column when moving down and back up', () {
+      controller.replaceText('abcdef\nxy\nabcdef');
+      controller.setSelection(EditorSelection.collapsed(5));
+
+      controller.moveDown();
+      expect(controller.selection.extentOffset, 9);
+
+      controller.moveUp();
+      expect(controller.selection.extentOffset, 5);
+    });
+
+    test('vertical movement can extend selection', () {
+      controller.replaceText('abc\ndef');
+      controller.setSelection(EditorSelection.collapsed(1));
+
+      controller.moveDown(extendSelection: true);
+
+      expect(controller.selection.baseOffset, 1);
+      expect(controller.selection.extentOffset, 5);
+    });
+
+    test('cursor navigation does not create undo history', () {
+      controller.setSelection(EditorSelection.collapsed(5));
+
+      controller.moveLeft();
+      controller.moveRight();
+      controller.moveWordLeft();
+
+      expect(controller.document.text, 'Hello world');
+      expect(controller.document.revision, 0);
+      expect(controller.canUndo, isFalse);
+    });
+
     test('creates a document with its initial text', () {
       expect(controller.document.id, 'test-document');
       expect(controller.document.text, 'Hello world');

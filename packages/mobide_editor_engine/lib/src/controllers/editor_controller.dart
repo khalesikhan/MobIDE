@@ -41,6 +41,7 @@ class EditorController {
   Timer? _typingGroupTimer;
   _EditorSnapshot? _typingGroupSnapshot;
   int? _typingExpectedOffset;
+  int? _preferredColumn;
 
   bool _isDisposed = false;
 
@@ -327,6 +328,291 @@ class EditorController {
     _selectionChanges.add(_selection);
   }
 
+
+  /// Moves the cursor one Unicode code point to the left.
+  ///
+  /// CRLF line endings are treated as one logical newline.
+  void moveLeft({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final text = _document.text;
+    final selection = _selection;
+
+    if (!extendSelection && !selection.isCollapsed) {
+      _moveCursorTo(selection.start, extendSelection: false);
+      return;
+    }
+
+    var offset = selection.extentOffset;
+
+    if (offset > 0) {
+      if (offset >= 2 &&
+          text.codeUnitAt(offset - 2) == 0x0D &&
+          text.codeUnitAt(offset - 1) == 0x0A) {
+        offset -= 2;
+      } else {
+        offset--;
+
+        if (offset > 0 &&
+            _isLowSurrogate(text.codeUnitAt(offset)) &&
+            _isHighSurrogate(text.codeUnitAt(offset - 1))) {
+          offset--;
+        }
+      }
+    }
+
+    _moveCursorTo(offset, extendSelection: extendSelection);
+  }
+
+  /// Moves the cursor one Unicode code point to the right.
+  ///
+  /// CRLF line endings are treated as one logical newline.
+  void moveRight({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final text = _document.text;
+    final selection = _selection;
+
+    if (!extendSelection && !selection.isCollapsed) {
+      _moveCursorTo(selection.end, extendSelection: false);
+      return;
+    }
+
+    var offset = selection.extentOffset;
+
+    if (offset < text.length) {
+      final current = text.codeUnitAt(offset);
+
+      if (current == 0x0D &&
+          offset + 1 < text.length &&
+          text.codeUnitAt(offset + 1) == 0x0A) {
+        offset += 2;
+      } else if (_isHighSurrogate(current) &&
+          offset + 1 < text.length &&
+          _isLowSurrogate(text.codeUnitAt(offset + 1))) {
+        offset += 2;
+      } else {
+        offset++;
+      }
+    }
+
+    _moveCursorTo(offset, extendSelection: extendSelection);
+  }
+
+  /// Moves to the beginning of the previous whitespace-delimited word.
+  void moveWordLeft({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final text = _document.text;
+    final selection = _selection;
+
+    if (!extendSelection && !selection.isCollapsed) {
+      _moveCursorTo(selection.start, extendSelection: false);
+      return;
+    }
+
+    var offset = selection.extentOffset;
+
+    while (offset > 0 && _isWhitespace(text.codeUnitAt(offset - 1))) {
+      offset--;
+    }
+
+    while (offset > 0 && !_isWhitespace(text.codeUnitAt(offset - 1))) {
+      offset--;
+    }
+
+    _moveCursorTo(offset, extendSelection: extendSelection);
+  }
+
+  /// Moves to the end of the next whitespace-delimited word.
+  void moveWordRight({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final text = _document.text;
+    final selection = _selection;
+
+    if (!extendSelection && !selection.isCollapsed) {
+      _moveCursorTo(selection.end, extendSelection: false);
+      return;
+    }
+
+    var offset = selection.extentOffset;
+
+    while (offset < text.length &&
+        !_isWhitespace(text.codeUnitAt(offset))) {
+      offset++;
+    }
+
+    while (offset < text.length &&
+        _isWhitespace(text.codeUnitAt(offset))) {
+      offset++;
+    }
+
+    _moveCursorTo(offset, extendSelection: extendSelection);
+  }
+
+  /// Moves to the beginning of the current line.
+  void moveToLineStart({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final lineStart = _lineStartOffset(
+      _document.text,
+      _selection.extentOffset,
+    );
+
+    _moveCursorTo(lineStart, extendSelection: extendSelection);
+  }
+
+  /// Moves to the end of the current line, excluding its line ending.
+  void moveToLineEnd({bool extendSelection = false}) {
+    _ensureActive();
+    _preferredColumn = null;
+
+    final lineEnd = _lineEndOffset(
+      _document.text,
+      _selection.extentOffset,
+    );
+
+    _moveCursorTo(lineEnd, extendSelection: extendSelection);
+  }
+
+  /// Moves to the previous line while preserving the preferred column.
+  void moveUp({bool extendSelection = false}) {
+    _ensureActive();
+
+    final text = _document.text;
+    final offset = _selection.extentOffset;
+    final lineStart = _lineStartOffset(text, offset);
+
+    _preferredColumn ??= offset - lineStart;
+
+    if (lineStart == 0) return;
+
+    var previousLineEnd = lineStart - 1;
+
+    if (text.codeUnitAt(previousLineEnd) == 0x0A &&
+        previousLineEnd > 0 &&
+        text.codeUnitAt(previousLineEnd - 1) == 0x0D) {
+      previousLineEnd--;
+    }
+
+    final previousLineStart = _lineStartOffset(
+      text,
+      previousLineEnd,
+    );
+    final previousLineLength = previousLineEnd - previousLineStart;
+
+    final target = previousLineStart +
+        (_preferredColumn! < previousLineLength
+            ? _preferredColumn!
+            : previousLineLength);
+
+    final preferredColumn = _preferredColumn!;
+    _moveCursorTo(target, extendSelection: extendSelection);
+    _preferredColumn = preferredColumn;
+  }
+
+  /// Moves to the next line while preserving the preferred column.
+  void moveDown({bool extendSelection = false}) {
+    _ensureActive();
+
+    final text = _document.text;
+    final offset = _selection.extentOffset;
+    final lineStart = _lineStartOffset(text, offset);
+    final lineEnd = _lineEndOffset(text, offset);
+
+    if (lineEnd == text.length) return;
+
+    _preferredColumn ??= offset - lineStart;
+
+    final nextLineStart =
+        lineEnd + _lineBreakLengthAt(text, lineEnd);
+    final nextLineEnd = _lineEndOffset(text, nextLineStart);
+    final nextLineLength = nextLineEnd - nextLineStart;
+
+    final target = nextLineStart +
+        (_preferredColumn! < nextLineLength
+            ? _preferredColumn!
+            : nextLineLength);
+
+    final preferredColumn = _preferredColumn!;
+    _moveCursorTo(target, extendSelection: extendSelection);
+    _preferredColumn = preferredColumn;
+  }
+
+  void _moveCursorTo(
+    int offset, {
+    required bool extendSelection,
+  }) {
+    final nextSelection = extendSelection
+        ? EditorSelection(
+            baseOffset: _selection.baseOffset,
+            extentOffset: offset,
+          )
+        : EditorSelection.collapsed(offset);
+
+    setSelection(nextSelection);
+  }
+
+  int _lineStartOffset(String text, int offset) {
+    for (var index = offset - 1; index >= 0; index--) {
+      final codeUnit = text.codeUnitAt(index);
+
+      if (codeUnit == 0x0A || codeUnit == 0x0D) {
+        return index + 1;
+      }
+    }
+
+    return 0;
+  }
+
+  int _lineEndOffset(String text, int offset) {
+    for (var index = offset; index < text.length; index++) {
+      final codeUnit = text.codeUnitAt(index);
+
+      if (codeUnit == 0x0A || codeUnit == 0x0D) {
+        return index;
+      }
+    }
+
+    return text.length;
+  }
+
+  int _lineBreakLengthAt(String text, int offset) {
+    if (offset < 0 || offset >= text.length) {
+      return 0;
+    }
+
+    if (text.codeUnitAt(offset) == 0x0D &&
+        offset + 1 < text.length &&
+        text.codeUnitAt(offset + 1) == 0x0A) {
+      return 2;
+    }
+
+    return 1;
+  }
+
+  static final RegExp _whitespacePattern = RegExp(r'^\s$');
+
+  bool _isWhitespace(int codeUnit) {
+    return _whitespacePattern.hasMatch(
+      String.fromCharCode(codeUnit),
+    );
+  }
+
+  bool _isHighSurrogate(int codeUnit) {
+    return codeUnit >= 0xD800 && codeUnit <= 0xDBFF;
+  }
+
+  bool _isLowSurrogate(int codeUnit) {
+    return codeUnit >= 0xDC00 && codeUnit <= 0xDFFF;
+  }
+
   void _validateTextRange(int start, int end) {
     final textLength = _document.text.length;
 
@@ -357,6 +643,7 @@ class EditorController {
     if (!changed) return;
 
     _closeTypingGroup();
+    _preferredColumn = null;
 
     _selection = selection;
     _selectionChanges.add(_selection);
