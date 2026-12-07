@@ -1248,4 +1248,106 @@ void main() {
     });
   });
 
+
+  group('Undo/Redo batch coverage', () {
+    late EditorController controller;
+
+    setUp(() {
+      controller = EditorController(
+        document: const EditorDocument(
+          id: 'undo-redo-batch',
+          text: 'Hello world',
+        ),
+      );
+    });
+
+    tearDown(() async {
+      await controller.dispose();
+    });
+
+    test('real cursor movement separates typing groups', () {
+      controller.setSelection(EditorSelection.collapsed(11));
+      controller.insertText('A');
+
+      expect(controller.isTypingGroupOpen, isTrue);
+
+      controller.moveLeft();
+
+      expect(controller.isTypingGroupOpen, isFalse);
+
+      controller.insertText('B');
+      expect(controller.document.text, 'Hello worldBA');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello worldA');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+    });
+
+    test('undo and redo restore mixed editing operations in order', () {
+      controller.setSelection(EditorSelection.collapsed(11));
+      controller.insertText('!');
+
+      controller.selectRange(6, 11);
+      controller.replaceSelection('MobIDE');
+      controller.deleteRange(5, 6);
+      controller.replaceRange(5, 5, ' ');
+
+      expect(controller.document.text, 'Hello MobIDE!');
+
+      controller.undo();
+      expect(controller.document.text, 'HelloMobIDE!');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello MobIDE!');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world!');
+
+      controller.undo();
+      expect(controller.document.text, 'Hello world');
+      expect(controller.canUndo, isFalse);
+
+      controller.redo();
+      expect(controller.document.text, 'Hello world!');
+
+      controller.redo();
+      expect(controller.document.text, 'Hello MobIDE!');
+
+      controller.redo();
+      expect(controller.document.text, 'HelloMobIDE!');
+
+      controller.redo();
+      expect(controller.document.text, 'Hello MobIDE!');
+      expect(controller.canRedo, isFalse);
+    });
+
+    test('history respects the two MiB text limit', () async {
+      final largeText = 'A' * 1100000;
+
+      final largeController = EditorController(
+        document: EditorDocument(
+          id: 'history-memory-limit',
+          text: largeText,
+        ),
+      );
+
+      try {
+        largeController.replaceText('B' * 1100000);
+        largeController.replaceText('C' * 1100000);
+        largeController.replaceText('D' * 1100000);
+
+        expect(largeController.canUndo, isTrue);
+
+        largeController.undo();
+        expect(largeController.document.text, 'C' * 1100000);
+        expect(largeController.canUndo, isFalse);
+      } finally {
+        await largeController.dispose();
+      }
+    });
+  });
+
 }
