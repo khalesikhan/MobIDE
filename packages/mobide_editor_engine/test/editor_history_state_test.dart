@@ -66,6 +66,7 @@ void main() {
       expect(states.last.isUndoGroupOpen, isTrue);
       expect(states.last.canUndo, isFalse);
 
+      controller.insertText('!');
       controller.endUndoGroup();
       await Future<void>.delayed(Duration.zero);
 
