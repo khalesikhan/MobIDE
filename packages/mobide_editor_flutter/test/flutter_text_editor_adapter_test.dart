@@ -128,6 +128,8 @@ void main() {
       adapter.textController.selection =
           const TextSelection.collapsed(offset: 15);
 
+      expect(engine.selection.extentOffset, 15);
+
       adapter.textController.value = const TextEditingValue(
         text: '  void main() {\n',
         selection: TextSelection.collapsed(offset: 16),
