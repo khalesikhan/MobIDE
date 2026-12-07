@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'editor_engine_adapter.dart';
