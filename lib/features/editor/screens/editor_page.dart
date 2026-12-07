@@ -1,9 +1,4 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
-import 'package:mobide_editor_engine/mobide_editor_engine.dart';
-
-import '../adapters/flutter_text_editor_adapter.dart';
 
 class EditorPage extends StatefulWidget {
   const EditorPage({super.key});
@@ -18,38 +13,23 @@ class _EditorPageState extends State<EditorPage> {
   static const _textColor = Color(0xFFD4DCE7);
   static const _accentColor = Color(0xFFFF7547);
 
-  static const _initialCode = '''void main() {
-  final appName = 'MobIDE';
-  print('Welcome to \$appName');
-}
-''';
-
-  late final EditorController _engine;
-  late final FlutterTextEditorAdapter _adapter;
+  late final TextEditingController _textController;
 
   @override
   void initState() {
     super.initState();
 
-    _engine = EditorController(
-      document: const EditorDocument(
-        id: 'main.dart',
-        text: _initialCode,
-      ),
+    _textController = TextEditingController(
+      text: '''void main() {
+  final appName = 'MobIDE';
+  print('Welcome to \$appName');
+}''',
     );
-
-    _adapter = FlutterTextEditorAdapter();
-    unawaited(_adapter.attach(_engine));
-  }
-
-  Future<void> _disposeEditor() async {
-    await _adapter.detach();
-    await _engine.dispose();
   }
 
   @override
   void dispose() {
-    unawaited(_disposeEditor());
+    _textController.dispose();
     super.dispose();
   }
 
@@ -62,36 +42,13 @@ class _EditorPageState extends State<EditorPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         title: const Text(
-          'MobIDE',
+          'MobIDE - Editor Test',
           style: TextStyle(
             color: Colors.white,
             fontSize: 18,
             fontWeight: FontWeight.w600,
           ),
         ),
-        actions: [
-          StreamBuilder<EditorDocument>(
-            stream: _engine.documentChanges,
-            initialData: _engine.document,
-            builder: (context, snapshot) {
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Undo',
-                    onPressed: _engine.canUndo ? _engine.undo : null,
-                    icon: const Icon(Icons.undo_rounded),
-                  ),
-                  IconButton(
-                    tooltip: 'Redo',
-                    onPressed: _engine.canRedo ? _engine.redo : null,
-                    icon: const Icon(Icons.redo_rounded),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
       ),
       body: SafeArea(
         child: ColoredBox(
@@ -99,7 +56,7 @@ class _EditorPageState extends State<EditorPage> {
           child: Directionality(
             textDirection: TextDirection.ltr,
             child: TextField(
-              controller: _adapter.textController,
+              controller: _textController,
               autofocus: true,
               expands: true,
               minLines: null,
