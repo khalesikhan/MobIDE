@@ -148,6 +148,10 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
 
       _applySelectionChange(engine, current.selection);
     }
+
+    // Synchronize immediately instead of waiting for the asynchronous
+    // documentChanges stream event.
+    _handleDocumentChanged(engine.document);
   }
 
   bool _splitsSurrogatePair(String text, int offset) {
