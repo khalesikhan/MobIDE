@@ -1217,7 +1217,7 @@ void main() {
     test('rejects selections that split a surrogate pair', () {
       expect(
         () => controller.setSelection(
-          const EditorSelection.collapsed(2),
+          EditorSelection.collapsed(2),
         ),
         throwsRangeError,
       );
