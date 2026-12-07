@@ -111,13 +111,13 @@ void main() {
       expect(adapter.textController.selection.extentOffset, 4);
     });
 
-    test('inserts a new line and preserves automatic indentation', () async {
+    test('inserts a new line at the end of the last line and preserves indentation', () async {
       await adapter.detach();
       await engine.dispose();
 
       engine = EditorController(
         document: const EditorDocument(
-          id: 'indent-test',
+          id: 'indent-end-test',
           text: '  void main() {',
         ),
       );
@@ -135,8 +135,41 @@ void main() {
         selection: TextSelection.collapsed(offset: 16),
       );
 
-      expect(engine.document.text, '  void main() {\n  ');
-      expect(adapter.textController.text, '  void main() {\n  ');
+      const expected = '  void main() {\n  ';
+
+      expect(engine.document.text, expected);
+      expect(adapter.textController.text, expected);
+      expect(engine.selection.extentOffset, 18);
+    });
+
+    test('inserts a new line before an existing line and preserves indentation', () async {
+      await adapter.detach();
+      await engine.dispose();
+
+      engine = EditorController(
+        document: const EditorDocument(
+          id: 'indent-test',
+          text: '  void main() {\n  print("done");',
+        ),
+      );
+      adapter = FlutterTextEditorAdapter();
+
+      await adapter.attach(engine);
+
+      adapter.textController.selection =
+          const TextSelection.collapsed(offset: 15);
+
+      expect(engine.selection.extentOffset, 15);
+
+      adapter.textController.value = const TextEditingValue(
+        text: '  void main() {\n\n  print("done");',
+        selection: TextSelection.collapsed(offset: 16),
+      );
+
+      const expected = '  void main() {\n  \n  print("done");';
+
+      expect(engine.document.text, expected);
+      expect(adapter.textController.text, expected);
       expect(engine.selection.extentOffset, 18);
     });
 

@@ -81,6 +81,21 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
   ) {
     final oldText = previous.text;
     final newText = current.text;
+    final oldSelection = previous.selection;
+
+    // Detect Enter using caret positions. A common-prefix diff alone
+    // can mistake an existing line break for the newly inserted one.
+    if (_isSingleNewLineInsertion(
+      oldText: oldText,
+      newText: newText,
+      oldSelection: oldSelection,
+      newSelection: current.selection,
+    )) {
+      _applySelectionChange(engine, oldSelection);
+      engine.insertNewLine();
+      _handleDocumentChanged(engine.document);
+      return;
+    }
 
     var prefix = 0;
     final commonLength = oldText.length < newText.length
@@ -120,8 +135,6 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final insertedEnd = newText.length - suffix;
     final insertedText = newText.substring(prefix, insertedEnd);
 
-    final oldSelection = previous.selection;
-
     if (oldSelection.isValid &&
         oldSelection.baseOffset >= 0 &&
         oldSelection.extentOffset >= 0 &&
@@ -152,6 +165,33 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     // Synchronize immediately instead of waiting for the asynchronous
     // documentChanges stream event.
     _handleDocumentChanged(engine.document);
+  }
+
+  bool _isSingleNewLineInsertion({
+    required String oldText,
+    required String newText,
+    required TextSelection oldSelection,
+    required TextSelection newSelection,
+  }) {
+    if (!oldSelection.isValid ||
+        !newSelection.isValid ||
+        !oldSelection.isCollapsed ||
+        !newSelection.isCollapsed) {
+      return false;
+    }
+
+    final offset = oldSelection.extentOffset;
+
+    if (offset < 0 ||
+        offset > oldText.length ||
+        newText.length != oldText.length + 1 ||
+        newSelection.extentOffset != offset + 1) {
+      return false;
+    }
+
+    return newText.codeUnitAt(offset) == 0x0A &&
+        newText.substring(0, offset) == oldText.substring(0, offset) &&
+        newText.substring(offset + 1) == oldText.substring(offset);
   }
 
   bool _splitsSurrogatePair(String text, int offset) {
