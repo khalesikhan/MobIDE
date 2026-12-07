@@ -239,4 +239,38 @@ void main() {
     });
   });
 
+
+group('Reverse selection synchronization', () {
+  test('preserves base and extent offsets in both directions', () async {
+    final engine = EditorController(
+      document: const EditorDocument(
+        id: 'reverse-selection-adapter',
+        text: 'MobIDE editor',
+      ),
+    );
+    final adapter = FlutterTextEditorAdapter();
+
+    await adapter.attach(engine);
+
+    try {
+      engine.selectRange(8, 2);
+
+      expect(adapter.textController.selection.baseOffset, 8);
+      expect(adapter.textController.selection.extentOffset, 2);
+
+      adapter.textController.selection = const TextSelection(
+        baseOffset: 7,
+        extentOffset: 1,
+      );
+
+      expect(engine.selection.baseOffset, 7);
+      expect(engine.selection.extentOffset, 1);
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+});
+
+
 }

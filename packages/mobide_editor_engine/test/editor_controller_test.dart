@@ -1350,4 +1350,147 @@ void main() {
     });
   });
 
+
+  group('Smart text selection', () {
+    late EditorController controller;
+
+    setUp(() {
+      controller = EditorController(
+        document: const EditorDocument(
+          id: 'smart-selection',
+          text: 'سلام_world 123! 😀',
+        ),
+      );
+    });
+
+    tearDown(() async {
+      await controller.dispose();
+    });
+
+    test('selects Persian and English word characters together', () {
+      final offset = controller.document.text.indexOf('world') + 2;
+
+      controller.selectWordAt(offset);
+
+      expect(
+        controller.document.text.substring(
+          controller.selection.start,
+          controller.selection.end,
+        ),
+        'سلام_world',
+      );
+    });
+
+    test('selects numbers and punctuation independently', () {
+      final numberOffset = controller.document.text.indexOf('123') + 1;
+      controller.selectWordAt(numberOffset);
+
+      expect(
+        controller.document.text.substring(
+          controller.selection.start,
+          controller.selection.end,
+        ),
+        '123',
+      );
+
+      final punctuationOffset = controller.document.text.indexOf('!');
+      controller.selectWordAt(punctuationOffset);
+
+      expect(
+        controller.document.text.substring(
+          controller.selection.start,
+          controller.selection.end,
+        ),
+        '!',
+      );
+    });
+
+    test('whitespace collapses selection at requested offset', () {
+      final offset = controller.document.text.indexOf(' ');
+
+      controller.selectWordAt(offset);
+
+      expect(controller.selection.isCollapsed, isTrue);
+      expect(controller.selection.extentOffset, offset);
+    });
+
+    test('selects line with LF without including line break by default', () async {
+      final lineController = EditorController(
+        document: const EditorDocument(
+          id: 'line-lf',
+          text: 'first\nsecond\nthird',
+        ),
+      );
+
+      try {
+        lineController.selectLineAt(8);
+
+        expect(
+          lineController.document.text.substring(
+            lineController.selection.start,
+            lineController.selection.end,
+          ),
+          'second',
+        );
+
+        lineController.selectLineAt(8, includeLineBreak: true);
+
+        expect(
+          lineController.document.text.substring(
+            lineController.selection.start,
+            lineController.selection.end,
+          ),
+          'second\n',
+        );
+      } finally {
+        await lineController.dispose();
+      }
+    });
+
+    test('selects CRLF line without splitting the line ending', () async {
+      final lineController = EditorController(
+        document: const EditorDocument(
+          id: 'line-crlf',
+          text: 'first\r\nsecond\r\nthird',
+        ),
+      );
+
+      try {
+        lineController.selectLineAt(8, includeLineBreak: true);
+
+        expect(
+          lineController.document.text.substring(
+            lineController.selection.start,
+            lineController.selection.end,
+          ),
+          'second\r\n',
+        );
+
+        // An offset on the LF half of CRLF still belongs to the prior line.
+        lineController.selectLineAt(6);
+
+        expect(
+          lineController.document.text.substring(
+            lineController.selection.start,
+            lineController.selection.end,
+          ),
+          'first',
+        );
+      } finally {
+        await lineController.dispose();
+      }
+    });
+
+    test('preserves reverse selection while extending from its anchor', () {
+      controller.selectRange(5, 3);
+
+      controller.moveLeft(extendSelection: true);
+
+      expect(controller.selection.baseOffset, 5);
+      expect(controller.selection.extentOffset, 2);
+      expect(controller.selection.start, 2);
+      expect(controller.selection.end, 5);
+    });
+  });
+
 }

@@ -347,6 +347,125 @@ class EditorController {
     );
   }
 
+
+  /// Selects the word at the given UTF-16 offset.
+  ///
+  /// Letters, numbers and underscores are treated as word characters.
+  /// Punctuation is selected as a single character. Whitespace collapses
+  /// the selection at the requested offset.
+  void selectWordAt(int offset) {
+    _ensureActive();
+
+    final text = _document.text;
+
+    if (offset < 0 || offset > text.length) {
+      throw RangeError('Selection offset must be within document bounds.');
+    }
+
+    if (_splitsSurrogatePair(text, offset)) {
+      throw RangeError('Selection offset must not split a surrogate pair.');
+    }
+
+    if (text.isEmpty) {
+      setSelection(EditorSelection.collapsed(0));
+      return;
+    }
+
+    final runes = text.runes.toList();
+    final runeOffsets = <int>[];
+    var utf16Offset = 0;
+
+    for (final rune in runes) {
+      runeOffsets.add(utf16Offset);
+      utf16Offset += rune > 0xFFFF ? 2 : 1;
+    }
+
+    final targetOffset = offset == text.length ? text.length - 1 : offset;
+
+    var targetIndex = -1;
+    for (var index = 0; index < runeOffsets.length; index++) {
+      final runeEnd = runeOffsets[index] +
+          (runes[index] > 0xFFFF ? 2 : 1);
+
+      if (targetOffset >= runeOffsets[index] &&
+          targetOffset < runeEnd) {
+        targetIndex = index;
+        break;
+      }
+    }
+
+    if (targetIndex == -1) {
+      setSelection(EditorSelection.collapsed(offset));
+      return;
+    }
+
+    final targetRune = runes[targetIndex];
+
+    if (_isWhitespace(targetRune)) {
+      setSelection(EditorSelection.collapsed(offset));
+      return;
+    }
+
+    final isWord = _isWordRune(targetRune);
+    var first = targetIndex;
+    var last = targetIndex;
+
+    if (isWord) {
+      while (first > 0 && _isWordRune(runes[first - 1])) {
+        first--;
+      }
+
+      while (last + 1 < runes.length &&
+          _isWordRune(runes[last + 1])) {
+        last++;
+      }
+    }
+
+    final start = runeOffsets[first];
+    final end = runeOffsets[last] +
+        (runes[last] > 0xFFFF ? 2 : 1);
+
+    selectRange(start, end);
+  }
+
+  /// Selects the line containing [offset].
+  ///
+  /// Line-break characters are excluded by default. Set
+  /// [includeLineBreak] to true to include LF, CR or CRLF.
+  void selectLineAt(
+    int offset, {
+    bool includeLineBreak = false,
+  }) {
+    _ensureActive();
+
+    final text = _document.text;
+
+    if (offset < 0 || offset > text.length) {
+      throw RangeError('Selection offset must be within document bounds.');
+    }
+
+    if (_splitsSurrogatePair(text, offset)) {
+      throw RangeError('Selection offset must not split a surrogate pair.');
+    }
+
+    // Treat the LF half of CRLF as part of the preceding line.
+    var normalizedOffset = offset;
+    if (normalizedOffset > 0 &&
+        normalizedOffset < text.length &&
+        text.codeUnitAt(normalizedOffset) == 0x0A &&
+        text.codeUnitAt(normalizedOffset - 1) == 0x0D) {
+      normalizedOffset--;
+    }
+
+    final start = _lineStartOffset(text, normalizedOffset);
+    final lineEnd = _lineEndOffset(text, normalizedOffset);
+    final end = includeLineBreak
+        ? lineEnd + _lineBreakLengthAt(text, lineEnd)
+        : lineEnd;
+
+    selectRange(start, end);
+  }
+
   /// Duplicates the specified range immediately after the original text.
   ///
   /// The duplicate is selected after the operation.
@@ -842,6 +961,16 @@ class EditorController {
   }
 
   static final RegExp _whitespacePattern = RegExp(r'^\s$');
+
+  static final RegExp _wordCharacterPattern = RegExp(
+    r'^[\p{L}\p{N}_]$',
+    unicode: true,
+  );
+
+  bool _isWordRune(int rune) {
+    return _wordCharacterPattern.hasMatch(String.fromCharCode(rune));
+  }
+
 
   bool _isWhitespace(int codeUnit) {
     return _whitespacePattern.hasMatch(
