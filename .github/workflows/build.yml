@@ -31,6 +31,18 @@ jobs:
         working-directory: packages/mobide_editor_engine
         run: dart test
 
+      - name: Get Flutter integration dependencies
+        working-directory: packages/mobide_editor_flutter
+        run: flutter pub get
+
+      - name: Analyze Flutter integration
+        working-directory: packages/mobide_editor_flutter
+        run: flutter analyze
+
+      - name: Run Flutter integration tests
+        working-directory: packages/mobide_editor_flutter
+        run: flutter test
+
   build:
     needs: test-editor-engine
     runs-on: ubuntu-latest
@@ -109,7 +121,7 @@ jobs:
           flutter pub add material_ui
           flutter pub add intl
           flutter pub add shared_preferences
-          flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
+          flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
           flutter pub add --dev flutter_launcher_icons
 
           cat > flutter_launcher_icons.yaml <<'ICON'

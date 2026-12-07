@@ -1197,4 +1197,55 @@ void main() {
     });
 
   });
+
+  group('Unicode boundary validation', () {
+    late EditorController controller;
+
+    setUp(() {
+      controller = EditorController(
+        document: const EditorDocument(
+          id: 'unicode-boundaries',
+          text: 'A😀B',
+        ),
+      );
+    });
+
+    tearDown(() async {
+      await controller.dispose();
+    });
+
+    test('rejects selections that split a surrogate pair', () {
+      expect(
+        () => controller.setSelection(
+          const EditorSelection.collapsed(2),
+        ),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.selectRange(1, 2),
+        throwsRangeError,
+      );
+    });
+
+    test('rejects text ranges that split a surrogate pair', () {
+      expect(
+        () => controller.replaceRange(2, 3, 'x'),
+        throwsRangeError,
+      );
+
+      expect(
+        () => controller.replaceRange(1, 2, 'x'),
+        throwsRangeError,
+      );
+    });
+
+    test('rejects move destinations that split a surrogate pair', () {
+      expect(
+        () => controller.moveRange(0, 1, 2),
+        throwsRangeError,
+      );
+    });
+  });
+
 }

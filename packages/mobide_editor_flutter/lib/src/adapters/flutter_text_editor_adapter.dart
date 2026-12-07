@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
+import 'editor_engine_adapter.dart';
 
 class FlutterTextEditorAdapter implements EditorEngineAdapter {
   EditorController? _engine;
@@ -101,6 +102,21 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       suffix++;
     }
 
+    // Keep replacement boundaries outside UTF-16 surrogate pairs.
+    if (_splitsSurrogatePair(oldText, prefix) ||
+        _splitsSurrogatePair(newText, prefix)) {
+      prefix--;
+    }
+
+    final oldSuffixStart = oldText.length - suffix;
+    final newSuffixStart = newText.length - suffix;
+
+    if (suffix > 0 &&
+        (_splitsSurrogatePair(oldText, oldSuffixStart) ||
+            _splitsSurrogatePair(newText, newSuffixStart))) {
+      suffix--;
+    }
+
     final removedEnd = oldText.length - suffix;
     final insertedEnd = newText.length - suffix;
     final insertedText = newText.substring(prefix, insertedEnd);
@@ -112,10 +128,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
         oldSelection.extentOffset >= 0 &&
         oldSelection.baseOffset <= oldText.length &&
         oldSelection.extentOffset <= oldText.length) {
-      engine.selectRange(
-        oldSelection.baseOffset,
-        oldSelection.extentOffset,
-      );
+      _applySelectionChange(engine, oldSelection);
     }
 
     final isEnter = insertedText == '\n' &&
@@ -138,6 +151,18 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     }
   }
 
+  bool _splitsSurrogatePair(String text, int offset) {
+    if (offset <= 0 || offset >= text.length) return false;
+
+    final previous = text.codeUnitAt(offset - 1);
+    final current = text.codeUnitAt(offset);
+
+    return previous >= 0xD800 &&
+        previous <= 0xDBFF &&
+        current >= 0xDC00 &&
+        current <= 0xDFFF;
+  }
+
   void _applySelectionChange(
     EditorController engine,
     TextSelection selection,
@@ -150,10 +175,15 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       return;
     }
 
-    engine.selectRange(
-      selection.baseOffset,
-      selection.extentOffset,
-    );
+    final text = engine.document.text;
+    final baseOffset = _splitsSurrogatePair(text, selection.baseOffset)
+        ? selection.baseOffset - 1
+        : selection.baseOffset;
+    final extentOffset = _splitsSurrogatePair(text, selection.extentOffset)
+        ? selection.extentOffset - 1
+        : selection.extentOffset;
+
+    engine.selectRange(baseOffset, extentOffset);
   }
 
   void _handleDocumentChanged(EditorDocument document) {

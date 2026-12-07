@@ -1,4 +1,4 @@
-import '../controllers/editor_controller.dart';
+import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 abstract interface class EditorEngineAdapter {
   String get adapterName;

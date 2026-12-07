@@ -2,6 +2,7 @@ import 'dart:async';
 
 import '../models/editor_document.dart';
 import '../models/editor_selection.dart';
+import '../models/editor_history_state.dart';
 
 class EditorController {
   EditorController({
@@ -35,6 +36,11 @@ class EditorController {
   final StreamController<EditorSelection> _selectionChanges =
       StreamController<EditorSelection>.broadcast();
 
+  final StreamController<EditorHistoryState> _historyChanges =
+      StreamController<EditorHistoryState>.broadcast();
+
+  EditorHistoryState? _lastPublishedHistoryState;
+
   int _undoGroupDepth = 0;
   _EditorSnapshot? _undoGroupSnapshot;
 
@@ -54,6 +60,26 @@ class EditorController {
 
   Stream<EditorSelection> get selectionChanges =>
       _selectionChanges.stream;
+
+  Stream<EditorHistoryState> get historyChanges =>
+      _historyChanges.stream;
+
+  EditorHistoryState get historyState => EditorHistoryState(
+        canUndo: canUndo,
+        canRedo: canRedo,
+        isUndoGroupOpen: isUndoGroupOpen,
+        isTypingGroupOpen: isTypingGroupOpen,
+      );
+
+  void _publishHistoryStateIfChanged() {
+    if (_isDisposed) return;
+
+    final current = historyState;
+    if (current == _lastPublishedHistoryState) return;
+
+    _lastPublishedHistoryState = current;
+    _historyChanges.add(current);
+  }
 
   bool get isDisposed => _isDisposed;
 
@@ -75,6 +101,7 @@ class EditorController {
     _closeTypingGroup();
 
     _undoGroupDepth++;
+    _publishHistoryStateIfChanged();
   }
 
   void endUndoGroup() {
@@ -94,6 +121,8 @@ class EditorController {
         _pushHistory(_undoHistory, snapshot);
       }
     }
+
+    _publishHistoryStateIfChanged();
   }
 
   /// Inserts text as a typing operation.
@@ -141,6 +170,7 @@ class EditorController {
     _typingExpectedOffset = start + text.length;
 
     _restartTypingGroupTimer();
+    _publishHistoryStateIfChanged();
   }
 
   /// Inserts a line break and preserves the current line indentation.
@@ -352,6 +382,12 @@ class EditorController {
     if (destination < 0 || destination > textLength) {
       throw RangeError(
         'Destination must be within document bounds.',
+      );
+    }
+
+    if (_splitsSurrogatePair(currentText, destination)) {
+      throw RangeError(
+        'Destination must not split a UTF-16 surrogate pair.',
       );
     }
 
@@ -821,14 +857,29 @@ class EditorController {
     return codeUnit >= 0xDC00 && codeUnit <= 0xDFFF;
   }
 
+  bool _splitsSurrogatePair(String text, int offset) {
+    if (offset <= 0 || offset >= text.length) return false;
+
+    return _isHighSurrogate(text.codeUnitAt(offset - 1)) &&
+        _isLowSurrogate(text.codeUnitAt(offset));
+  }
+
   void _validateTextRange(int start, int end) {
-    final textLength = _document.text.length;
+    final text = _document.text;
+    final textLength = text.length;
 
     if (start < 0 ||
         end < start ||
         end > textLength) {
       throw RangeError(
         'Text range must satisfy 0 <= start <= end <= document length.',
+      );
+    }
+
+    if (_splitsSurrogatePair(text, start) ||
+        _splitsSurrogatePair(text, end)) {
+      throw RangeError(
+        'Text range boundaries must not split a UTF-16 surrogate pair.',
       );
     }
   }
@@ -841,6 +892,13 @@ class EditorController {
         selection.end > _document.text.length) {
       throw RangeError(
         'Selection offsets must be within document bounds.',
+      );
+    }
+
+    if (_splitsSurrogatePair(_document.text, selection.baseOffset) ||
+        _splitsSurrogatePair(_document.text, selection.extentOffset)) {
+      throw RangeError(
+        'Selection offsets must not split a UTF-16 surrogate pair.',
       );
     }
 
@@ -924,6 +982,7 @@ class EditorController {
 
     if (snapshot != null) {
       _pushHistory(_undoHistory, snapshot);
+      _publishHistoryStateIfChanged();
     }
   }
 
@@ -934,6 +993,7 @@ class EditorController {
         _undoGroupSnapshot = _createSnapshot();
       }
 
+      _publishHistoryStateIfChanged();
       return;
     }
 
@@ -943,6 +1003,8 @@ class EditorController {
       _undoHistory,
       _createSnapshot(),
     );
+
+    _publishHistoryStateIfChanged();
   }
 
   void _applyTextChange(String text) {
@@ -1010,6 +1072,8 @@ class EditorController {
 
     _selection = snapshot.selection;
     _selectionChanges.add(_selection);
+
+    _publishHistoryStateIfChanged();
   }
 
   void _ensureUndoGroupClosed() {
@@ -1045,6 +1109,7 @@ class EditorController {
     await Future.wait([
       _documentChanges.close(),
       _selectionChanges.close(),
+      _historyChanges.close(),
     ]);
   }
 }
