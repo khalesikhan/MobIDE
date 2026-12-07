@@ -254,6 +254,7 @@ group('Reverse selection synchronization', () {
 
     try {
       engine.selectRange(8, 2);
+      await Future<void>.delayed(Duration.zero);
 
       expect(adapter.textController.selection.baseOffset, 8);
       expect(adapter.textController.selection.extentOffset, 2);
