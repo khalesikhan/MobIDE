@@ -22,6 +22,7 @@ class _EditorPageState extends State<EditorPage> {
 
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _replaceController = TextEditingController();
+  final FocusNode _editorFocusNode = FocusNode();
 
   bool _showSearchPanel = false;
 
@@ -53,6 +54,7 @@ class _EditorPageState extends State<EditorPage> {
   void dispose() {
     _searchController.dispose();
     _replaceController.dispose();
+    _editorFocusNode.dispose();
     unawaited(_releaseEditor());
     super.dispose();
   }
@@ -67,14 +69,18 @@ class _EditorPageState extends State<EditorPage> {
     final query = _searchController.text;
     if (query.isEmpty) return;
 
-    _engine.findNext(query);
+    if (_engine.findNext(query)) {
+      _editorFocusNode.requestFocus();
+    }
   }
 
   void _findPrevious() {
     final query = _searchController.text;
     if (query.isEmpty) return;
 
-    _engine.findPrevious(query);
+    if (_engine.findPrevious(query)) {
+      _editorFocusNode.requestFocus();
+    }
   }
 
   void _replaceCurrent() {
@@ -222,14 +228,6 @@ class _EditorPageState extends State<EditorPage> {
         backgroundColor: _backgroundColor,
         foregroundColor: Colors.white,
         elevation: 0,
-        title: const Text(
-          'MobIDE - Editor',
-          style: TextStyle(
-            color: Colors.white,
-            fontSize: 18,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
         actions: [
           IconButton(
             tooltip: 'Find and Replace',
@@ -277,6 +275,7 @@ class _EditorPageState extends State<EditorPage> {
                 Expanded(
                   child: TextField(
                     controller: _textController,
+                    focusNode: _editorFocusNode,
                     autofocus: true,
                     expands: true,
                     minLines: null,
