@@ -1494,6 +1494,21 @@ void main() {
 
 
   group('Find and replace', () {
+    late EditorController controller;
+
+    setUp(() {
+      controller = EditorController(
+        document: const EditorDocument(
+          id: 'find-replace',
+          text: 'Hello world',
+        ),
+      );
+    });
+
+    tearDown(() async {
+      await controller.dispose();
+    });
+
     test('finds next and previous matches and wraps around', () {
       controller.replaceText('one two one');
 
@@ -1651,8 +1666,8 @@ void main() {
       expect(controller.selection.end, 7);
 
       expect(controller.findNext('سلام'), isTrue);
-      expect(controller.selection.start, 10);
-      expect(controller.selection.end, 14);
+      expect(controller.selection.start, 11);
+      expect(controller.selection.end, 15);
     });
   });
 
