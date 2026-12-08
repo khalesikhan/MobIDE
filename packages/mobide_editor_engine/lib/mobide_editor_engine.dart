@@ -3,3 +3,7 @@ export 'src/core/editor_engine.dart';
 export 'src/models/editor_document.dart';
 export 'src/models/editor_selection.dart';
 export 'src/models/editor_history_state.dart';
+
+export 'src/syntax/syntax_token.dart';
+export 'src/syntax/syntax_token_type.dart';
+export 'src/syntax/dart_syntax_analyzer.dart';

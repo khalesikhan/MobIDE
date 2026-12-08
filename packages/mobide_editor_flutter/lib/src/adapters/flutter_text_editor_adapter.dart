@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'editor_engine_adapter.dart';
+import '../syntax/syntax_text_editing_controller.dart';
 
 class FlutterTextEditorAdapter implements EditorEngineAdapter {
   EditorController? _engine;
@@ -35,7 +36,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     _engine = controller;
     final initialText = controller.document.text;
     final initialSelection = controller.selection;
-    _textController = TextEditingController.fromValue(
+    _textController = SyntaxTextEditingController.fromValue(
       TextEditingValue(
         text: initialText,
         selection: TextSelection(
