@@ -83,8 +83,6 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final newText = current.text;
     final oldSelection = previous.selection;
 
-    // Detect Enter using caret positions. A common-prefix diff alone
-    // can mistake an existing line break for the newly inserted one.
     if (_isSingleNewLineInsertion(
       oldText: oldText,
       newText: newText,
@@ -93,14 +91,23 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     )) {
       _applySelectionChange(engine, oldSelection);
       engine.insertNewLine();
-      _handleDocumentChanged(engine.document);
+      _syncFromEngine(engine);
+      return;
+    }
+
+    if (_trySkipClosingCharacter(
+      engine: engine,
+      oldText: oldText,
+      newText: newText,
+      oldSelection: oldSelection,
+      newSelection: current.selection,
+    )) {
       return;
     }
 
     var prefix = 0;
-    final commonLength = oldText.length < newText.length
-        ? oldText.length
-        : newText.length;
+    final commonLength =
+        oldText.length < newText.length ? oldText.length : newText.length;
 
     while (prefix < commonLength &&
         oldText.codeUnitAt(prefix) == newText.codeUnitAt(prefix)) {
@@ -108,7 +115,6 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     }
 
     var suffix = 0;
-
     while (suffix < oldText.length - prefix &&
         suffix < newText.length - prefix &&
         oldText.codeUnitAt(oldText.length - suffix - 1) ==
@@ -116,7 +122,6 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       suffix++;
     }
 
-    // Keep replacement boundaries outside UTF-16 surrogate pairs.
     if (_splitsSurrogatePair(oldText, prefix) ||
         _splitsSurrogatePair(newText, prefix)) {
       prefix--;
@@ -135,6 +140,19 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final insertedEnd = newText.length - suffix;
     final insertedText = newText.substring(prefix, insertedEnd);
 
+    if (_tryHandleAutoPair(
+      engine: engine,
+      oldText: oldText,
+      newText: newText,
+      oldSelection: oldSelection,
+      newSelection: current.selection,
+      prefix: prefix,
+      removedEnd: removedEnd,
+      insertedText: insertedText,
+    )) {
+      return;
+    }
+
     if (oldSelection.isValid &&
         oldSelection.baseOffset >= 0 &&
         oldSelection.extentOffset >= 0 &&
@@ -148,9 +166,6 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
         engine.selection.end == removedEnd;
 
     if (isEnter) {
-      // The engine calculates the correct caret position after
-      // inserting the inherited indentation. Do not overwrite it
-      // with Flutter's pre-indentation selection.
       engine.insertNewLine();
     } else {
       if (prefix == removedEnd && insertedText.isNotEmpty) {
@@ -158,13 +173,185 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       } else {
         engine.replaceRange(prefix, removedEnd, insertedText);
       }
-
       _applySelectionChange(engine, current.selection);
     }
 
-    // Synchronize immediately instead of waiting for the asynchronous
-    // documentChanges stream event.
     _handleDocumentChanged(engine.document);
+  }
+
+  bool _tryHandleAutoPair({
+    required EditorController engine,
+    required String oldText,
+    required String newText,
+    required TextSelection oldSelection,
+    required TextSelection newSelection,
+    required int prefix,
+    required int removedEnd,
+    required String insertedText,
+  }) {
+    if (!oldSelection.isValid ||
+        !newSelection.isValid ||
+        !oldSelection.isCollapsed ||
+        !newSelection.isCollapsed ||
+        oldSelection.extentOffset < 0 ||
+        oldSelection.extentOffset > oldText.length) {
+      return false;
+    }
+
+    final caret = oldSelection.extentOffset;
+    _applySelectionChange(engine, oldSelection);
+
+    // Backspace between an empty pair removes both characters as one edit.
+    if (insertedText.isEmpty &&
+        removedEnd == caret &&
+        prefix == caret - 1 &&
+        caret > 0 &&
+        caret < oldText.length &&
+        newSelection.extentOffset == caret - 1) {
+      final opener = oldText.substring(caret - 1, caret);
+      final closer = oldText.substring(caret, caret + 1);
+
+      if (_matchingCloser(opener) == closer &&
+          newText ==
+              oldText.substring(0, caret - 1) +
+                  oldText.substring(caret)) {
+        engine.replaceRange(caret - 1, caret + 1, '');
+        _syncFromEngine(engine);
+        return true;
+      }
+    }
+
+    // Auto-pairing and skipping are limited to a single typed character.
+    if (prefix != caret ||
+        removedEnd != caret ||
+        insertedText.length != 1 ||
+        newSelection.extentOffset != caret + 1) {
+      return false;
+    }
+
+    final typed = insertedText;
+
+    // Typing an existing closing character moves over it instead of duplicating it.
+    if (_isClosingCharacter(typed) &&
+        caret < oldText.length &&
+        oldText.substring(caret, caret + 1) == typed &&
+        newText ==
+            oldText.substring(0, caret) +
+                typed +
+                oldText.substring(caret)) {
+      engine.selectRange(caret + 1, caret + 1);
+      _syncFromEngine(engine);
+      return true;
+    }
+
+    final closer = _matchingCloser(typed);
+    if (closer == null) return false;
+
+    if ((typed == "'" || typed == '"') &&
+        !_shouldAutoPairQuote(oldText, caret)) {
+      return false;
+    }
+
+    engine.insertText('$typed$closer');
+    engine.selectRange(caret + 1, caret + 1);
+    _syncFromEngine(engine);
+    return true;
+  }
+
+  bool _trySkipClosingCharacter({
+    required EditorController engine,
+    required String oldText,
+    required String newText,
+    required TextSelection oldSelection,
+    required TextSelection newSelection,
+  }) {
+    if (!oldSelection.isValid ||
+        !newSelection.isValid ||
+        !oldSelection.isCollapsed ||
+        !newSelection.isCollapsed) {
+      return false;
+    }
+
+    final caret = oldSelection.extentOffset;
+    if (caret < 0 ||
+        caret >= oldText.length ||
+        newSelection.extentOffset != caret + 1 ||
+        newText.length != oldText.length + 1) {
+      return false;
+    }
+
+    final character = oldText.substring(caret, caret + 1);
+    if (!_isClosingCharacter(character)) return false;
+
+    final expectedText =
+        oldText.substring(0, caret) + character + oldText.substring(caret);
+
+    if (newText != expectedText) return false;
+
+    engine.selectRange(caret + 1, caret + 1);
+    _syncFromEngine(engine);
+    return true;
+  }
+
+  String? _matchingCloser(String opener) {
+    return switch (opener) {
+      '(' => ')',
+      '[' => ']',
+      '{' => '}',
+      "'" => "'",
+      '"' => '"',
+      _ => null,
+    };
+  }
+
+  bool _isClosingCharacter(String value) {
+    return value == ')' ||
+        value == ']' ||
+        value == '}' ||
+        value == "'" ||
+        value == '"';
+  }
+
+  bool _shouldAutoPairQuote(String text, int offset) {
+    bool isWordCharacter(String value) {
+      return RegExp(r'^[\p{L}\p{N}_]$', unicode: true).hasMatch(value);
+    }
+
+    if (offset > 0 && isWordCharacter(text.substring(offset - 1, offset))) {
+      return false;
+    }
+
+    if (offset < text.length &&
+        isWordCharacter(text.substring(offset, offset + 1))) {
+      return false;
+    }
+
+    return true;
+  }
+
+  void _syncFromEngine(EditorController engine) {
+    if (_isDetached) return;
+
+    final controller = _textController;
+    if (controller == null) return;
+
+    final document = engine.document;
+    final selection = engine.selection;
+    final length = document.text.length;
+
+    _isSyncing = true;
+    try {
+      controller.value = TextEditingValue(
+        text: document.text,
+        selection: TextSelection(
+          baseOffset: selection.baseOffset.clamp(0, length).toInt(),
+          extentOffset: selection.extentOffset.clamp(0, length).toInt(),
+        ),
+      );
+      _lastValue = controller.value;
+    } finally {
+      _isSyncing = false;
+    }
   }
 
   bool _isSingleNewLineInsertion({

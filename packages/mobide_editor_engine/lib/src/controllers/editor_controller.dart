@@ -757,6 +757,156 @@ class EditorController {
     _changeLineIndentation(indent: indent, isIndent: false);
   }
 
+  /// Toggles line comments for every line touched by the current selection.
+  ///
+  /// The comment prefix is inserted after leading spaces or tabs.
+  /// Blank lines are ignored, and the selection direction is preserved.
+  /// The complete operation is recorded as one undo step.
+  void toggleLineComment({required String prefix}) {
+    _ensureActive();
+
+    if (prefix.isEmpty || prefix.contains('\n') || prefix.contains('\r')) {
+      throw ArgumentError.value(
+        prefix,
+        'prefix',
+        'Comment prefix must be non-empty and contain no line breaks.',
+      );
+    }
+
+    final text = _document.text;
+    final originalSelection = _selection;
+    final firstLineStart = _lineStartOffset(text, originalSelection.start);
+    final lastRelevantOffset = originalSelection.isCollapsed
+        ? originalSelection.extentOffset
+        : originalSelection.end - 1;
+    final lastLineStart = _lineStartOffset(text, lastRelevantOffset);
+
+    final lineStarts = <int>[0];
+    for (var index = 0; index < text.length; index++) {
+      final codeUnit = text.codeUnitAt(index);
+      if (codeUnit == 0x0D) {
+        if (index + 1 < text.length && text.codeUnitAt(index + 1) == 0x0A) {
+          index++;
+        }
+        lineStarts.add(index + 1);
+      } else if (codeUnit == 0x0A) {
+        lineStarts.add(index + 1);
+      }
+    }
+
+    final lines = <({int offset, bool commented})>[];
+
+    for (var lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
+      final lineStart = lineStarts[lineIndex];
+      if (lineStart < firstLineStart || lineStart > lastLineStart) {
+        continue;
+      }
+
+      var contentEnd = lineIndex + 1 < lineStarts.length
+          ? lineStarts[lineIndex + 1]
+          : text.length;
+
+      while (contentEnd > lineStart &&
+          (text.codeUnitAt(contentEnd - 1) == 0x0A ||
+              text.codeUnitAt(contentEnd - 1) == 0x0D)) {
+        contentEnd--;
+      }
+
+      var commentOffset = lineStart;
+      while (commentOffset < contentEnd &&
+          (text.codeUnitAt(commentOffset) == 0x20 ||
+              text.codeUnitAt(commentOffset) == 0x09)) {
+        commentOffset++;
+      }
+
+      if (commentOffset == contentEnd) continue;
+
+      lines.add((
+        offset: commentOffset,
+        commented: text.startsWith(prefix, commentOffset),
+      ));
+    }
+
+    if (lines.isEmpty) return;
+
+    final shouldUncomment = lines.every((line) => line.commented);
+    final edits = <({int start, int removeCount, String insert})>[];
+
+    for (final line in lines) {
+      if (shouldUncomment) {
+        var removeCount = prefix.length;
+        final afterPrefix = line.offset + removeCount;
+
+        if (afterPrefix < text.length &&
+            (text.codeUnitAt(afterPrefix) == 0x20 ||
+                text.codeUnitAt(afterPrefix) == 0x09)) {
+          removeCount++;
+        }
+
+        edits.add((
+          start: line.offset,
+          removeCount: removeCount,
+          insert: '',
+        ));
+      } else if (!line.commented) {
+        edits.add((
+          start: line.offset,
+          removeCount: 0,
+          insert: '$prefix ',
+        ));
+      }
+    }
+
+    if (edits.isEmpty) return;
+
+    final buffer = StringBuffer();
+    var textOffset = 0;
+
+    for (final edit in edits) {
+      buffer.write(text.substring(textOffset, edit.start));
+      buffer.write(edit.insert);
+      textOffset = edit.start + edit.removeCount;
+    }
+    buffer.write(text.substring(textOffset));
+
+    final updatedText = buffer.toString();
+    if (updatedText == text) return;
+
+    int mapOffset(int offset) {
+      var accumulatedDelta = 0;
+
+      for (final edit in edits) {
+        if (offset < edit.start) break;
+
+        if (edit.removeCount == 0) {
+          accumulatedDelta += edit.insert.length;
+          continue;
+        }
+
+        if (offset <= edit.start + edit.removeCount) {
+          return edit.start + accumulatedDelta;
+        }
+
+        accumulatedDelta -= edit.removeCount;
+      }
+
+      return offset + accumulatedDelta;
+    }
+
+    final nextSelection = EditorSelection(
+      baseOffset: mapOffset(originalSelection.baseOffset),
+      extentOffset: mapOffset(originalSelection.extentOffset),
+    );
+
+    beginUndoGroup();
+    try {
+      replaceText(updatedText);
+      setSelection(nextSelection);
+    } finally {
+      endUndoGroup();
+    }
+  }
+
   void _changeLineIndentation({
     required String indent,
     required bool isIndent,

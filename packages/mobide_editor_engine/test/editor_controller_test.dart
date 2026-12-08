@@ -1672,4 +1672,113 @@ void main() {
   });
 
   });
+
+  group('Line comment support', () {
+    late EditorController controller;
+
+    setUp(() {
+      controller = EditorController(
+        document: const EditorDocument(
+          id: 'comment-test',
+          text: 'Hello world',
+        ),
+      );
+    });
+
+    tearDown(() async {
+      await controller.dispose();
+    });
+
+    test('comments selected lines after their indentation', () {
+      controller.replaceText('  alpha\n\tbeta\n\n gamma');
+      controller.selectRange(0, controller.document.text.length);
+
+      controller.toggleLineComment(prefix: '//');
+
+      expect(
+        controller.document.text,
+        '  // alpha\n\t// beta\n\n // gamma',
+      );
+    });
+
+    test('toggles comments back off and preserves original text', () {
+      controller.replaceText('  alpha\n\tbeta');
+      controller.selectRange(0, controller.document.text.length);
+
+      controller.toggleLineComment(prefix: '//');
+      controller.toggleLineComment(prefix: '//');
+
+      expect(controller.document.text, '  alpha\n\tbeta');
+    });
+
+    test('mixed commented and uncommented lines are not double-commented', () {
+      controller.replaceText('// first\nsecond\n// third');
+      controller.selectRange(0, controller.document.text.length);
+
+      controller.toggleLineComment(prefix: '//');
+
+      expect(
+        controller.document.text,
+        '// first\n// second\n// third',
+      );
+    });
+
+    test('preserves reverse selection direction', () {
+      controller.replaceText('one\ntwo');
+      controller.selectRange(7, 0);
+
+      controller.toggleLineComment(prefix: '//');
+
+      expect(controller.document.text, '// one\n// two');
+      expect(controller.selection.baseOffset, 13);
+      expect(controller.selection.extentOffset, 3);
+    });
+
+    test('comments correctly with CRLF line endings', () {
+      controller.replaceText('first\r\nsecond\r\nthird');
+      controller.selectRange(0, controller.document.text.length);
+
+      controller.toggleLineComment(prefix: '//');
+
+      expect(
+        controller.document.text,
+        '// first\r\n// second\r\n// third',
+      );
+    });
+
+    test('a collapsed selection affects only its current line', () {
+      controller.replaceText('first\nsecond\nthird');
+      controller.selectRange(8, 8);
+
+      controller.toggleLineComment(prefix: '//');
+
+      expect(controller.document.text, 'first\n// second\nthird');
+    });
+
+    test('rejects an empty or multiline comment prefix', () {
+      expect(
+        () => controller.toggleLineComment(prefix: ''),
+        throwsArgumentError,
+      );
+      expect(
+        () => controller.toggleLineComment(prefix: '//\n'),
+        throwsArgumentError,
+      );
+    });
+
+    test('comments can be undone and redone as one operation', () {
+      controller.replaceText('first\nsecond');
+      controller.selectRange(0, controller.document.text.length);
+
+      controller.toggleLineComment(prefix: '//');
+      expect(controller.document.text, '// first\n// second');
+
+      controller.undo();
+      expect(controller.document.text, 'first\nsecond');
+
+      controller.redo();
+      expect(controller.document.text, '// first\n// second');
+    });
+  });
+
 }

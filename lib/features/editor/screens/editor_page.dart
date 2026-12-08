@@ -20,6 +20,11 @@ class _EditorPageState extends State<EditorPage> {
   late final FlutterTextEditorAdapter _adapter;
   late final TextEditingController _textController;
 
+  final TextEditingController _searchController = TextEditingController();
+  final TextEditingController _replaceController = TextEditingController();
+
+  bool _showSearchPanel = false;
+
   @override
   void initState() {
     super.initState();
@@ -35,10 +40,7 @@ class _EditorPageState extends State<EditorPage> {
     );
 
     _adapter = FlutterTextEditorAdapter();
-
-    // attach initializes the adapter before its Future completes.
     unawaited(_adapter.attach(_engine));
-
     _textController = _adapter.textController;
   }
 
@@ -49,8 +51,167 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   void dispose() {
+    _searchController.dispose();
+    _replaceController.dispose();
     unawaited(_releaseEditor());
     super.dispose();
+  }
+
+  void _toggleSearchPanel() {
+    setState(() {
+      _showSearchPanel = !_showSearchPanel;
+    });
+  }
+
+  void _findNext() {
+    final query = _searchController.text;
+    if (query.isEmpty) return;
+
+    _engine.findNext(query);
+  }
+
+  void _findPrevious() {
+    final query = _searchController.text;
+    if (query.isEmpty) return;
+
+    _engine.findPrevious(query);
+  }
+
+  void _replaceCurrent() {
+    final query = _searchController.text;
+    if (query.isEmpty) return;
+
+    _engine.replaceCurrent(
+      query,
+      _replaceController.text,
+    );
+  }
+
+  void _replaceAll() {
+    final query = _searchController.text;
+    if (query.isEmpty) return;
+
+    _engine.replaceAll(
+      query,
+      _replaceController.text,
+    );
+  }
+
+  void _toggleComment() {
+    _engine.toggleLineComment(prefix: '//');
+  }
+
+  Widget _buildSearchPanel() {
+    return Container(
+      padding: const EdgeInsets.symmetric(
+        horizontal: 12,
+        vertical: 10,
+      ),
+      color: _backgroundColor,
+      child: Column(
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _searchController,
+                  textInputAction: TextInputAction.search,
+                  onSubmitted: (_) => _findNext(),
+                  style: const TextStyle(
+                    color: _textColor,
+                    fontSize: 14,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Find',
+                    hintStyle: TextStyle(color: Colors.white54),
+                    filled: true,
+                    fillColor: _editorColor,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Previous match',
+                onPressed: _findPrevious,
+                icon: const Icon(
+                  Icons.keyboard_arrow_up_rounded,
+                  color: Colors.white,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Next match',
+                onPressed: _findNext,
+                icon: const Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  color: Colors.white,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Close search',
+                onPressed: _toggleSearchPanel,
+                icon: const Icon(
+                  Icons.close_rounded,
+                  color: Colors.white70,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _replaceController,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _replaceCurrent(),
+                  style: const TextStyle(
+                    color: _textColor,
+                    fontSize: 14,
+                  ),
+                  decoration: const InputDecoration(
+                    hintText: 'Replace with',
+                    hintStyle: TextStyle(color: Colors.white54),
+                    filled: true,
+                    fillColor: _editorColor,
+                    isDense: true,
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 12,
+                    ),
+                    border: OutlineInputBorder(
+                      borderSide: BorderSide.none,
+                    ),
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Replace current',
+                onPressed: _replaceCurrent,
+                icon: const Icon(
+                  Icons.find_replace_rounded,
+                  color: _accentColor,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Replace all',
+                onPressed: _replaceAll,
+                icon: const Icon(
+                  Icons.done_all_rounded,
+                  color: _accentColor,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -70,6 +231,16 @@ class _EditorPageState extends State<EditorPage> {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Find and Replace',
+            onPressed: _toggleSearchPanel,
+            icon: const Icon(Icons.search_rounded),
+          ),
+          IconButton(
+            tooltip: 'Comment / Uncomment lines',
+            onPressed: _toggleComment,
+            icon: const Icon(Icons.comment_outlined),
+          ),
           StreamBuilder<EditorHistoryState>(
             stream: _engine.historyChanges,
             initialData: _engine.historyState,
@@ -100,33 +271,40 @@ class _EditorPageState extends State<EditorPage> {
           color: _editorColor,
           child: Directionality(
             textDirection: TextDirection.ltr,
-            child: TextField(
-              controller: _textController,
-              autofocus: true,
-              expands: true,
-              minLines: null,
-              maxLines: null,
-              keyboardType: TextInputType.multiline,
-              textInputAction: TextInputAction.newline,
-              textAlignVertical: TextAlignVertical.top,
-              autocorrect: false,
-              enableSuggestions: false,
-              showCursor: true,
-              cursorColor: _accentColor,
-              style: const TextStyle(
-                fontFamily: 'monospace',
-                fontSize: 14,
-                height: 1.6,
-                color: _textColor,
-              ),
-              decoration: const InputDecoration(
-                filled: true,
-                fillColor: _editorColor,
-                contentPadding: EdgeInsets.all(16),
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-              ),
+            child: Column(
+              children: [
+                if (_showSearchPanel) _buildSearchPanel(),
+                Expanded(
+                  child: TextField(
+                    controller: _textController,
+                    autofocus: true,
+                    expands: true,
+                    minLines: null,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    textInputAction: TextInputAction.newline,
+                    textAlignVertical: TextAlignVertical.top,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    showCursor: true,
+                    cursorColor: _accentColor,
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 14,
+                      height: 1.6,
+                      color: _textColor,
+                    ),
+                    decoration: const InputDecoration(
+                      filled: true,
+                      fillColor: _editorColor,
+                      contentPadding: EdgeInsets.all(16),
+                      border: InputBorder.none,
+                      enabledBorder: InputBorder.none,
+                      focusedBorder: InputBorder.none,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),

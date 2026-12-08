@@ -274,4 +274,126 @@ group('Reverse selection synchronization', () {
 });
 
 
+
+
+group('Automatic bracket and quote pairing', () {
+  test('inserts matching pairs and supports one-step undo and redo', () async {
+    final pairs = <String, String>{
+      '(': ')',
+      '[': ']',
+      '{': '}',
+      "'": "'",
+      '"': '"',
+    };
+
+    for (final entry in pairs.entries) {
+      final engine = EditorController(
+        document: const EditorDocument(id: 'auto-pair-test', text: ''),
+      );
+      final adapter = FlutterTextEditorAdapter();
+
+      await adapter.attach(engine);
+      try {
+        adapter.textController.value = TextEditingValue(
+          text: entry.key,
+          selection: const TextSelection.collapsed(offset: 1),
+        );
+
+        expect(engine.document.text, '${entry.key}${entry.value}');
+        expect(engine.selection.extentOffset, 1);
+        expect(adapter.textController.text, '${entry.key}${entry.value}');
+        expect(adapter.textController.selection.extentOffset, 1);
+
+        engine.undo();
+        expect(engine.document.text, '');
+
+        engine.redo();
+        expect(engine.document.text, '${entry.key}${entry.value}');
+        expect(engine.selection.extentOffset, 2);
+      } finally {
+        await adapter.detach();
+        await engine.dispose();
+      }
+    }
+  });
+
+  test('typing an existing closer moves over it without duplication', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'skip-closer-test', text: ')'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: '))',
+        selection: TextSelection.collapsed(offset: 1),
+      );
+
+      expect(engine.document.text, ')');
+      expect(adapter.textController.text, ')');
+      expect(engine.selection.extentOffset, 1);
+      expect(engine.canUndo, false);
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+  test('backspace between an empty pair removes both as one undo step', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'pair-backspace-test', text: '()'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.selection =
+          const TextSelection.collapsed(offset: 1);
+
+      adapter.textController.value = const TextEditingValue(
+        text: ')',
+        selection: TextSelection.collapsed(offset: 0),
+      );
+
+      expect(engine.document.text, '');
+      expect(adapter.textController.text, '');
+      expect(engine.selection.extentOffset, 0);
+
+      engine.undo();
+      expect(engine.document.text, '()');
+
+      engine.redo();
+      expect(engine.document.text, '');
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+  test('does not auto-pair a quote inside a word', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'quote-word-test', text: 'name'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.selection =
+          const TextSelection.collapsed(offset: 2);
+
+      adapter.textController.value = const TextEditingValue(
+        text: "na'me",
+        selection: TextSelection.collapsed(offset: 3),
+      );
+
+      expect(engine.document.text, "na'me");
+      expect(engine.selection.extentOffset, 3);
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+});
+
 }
