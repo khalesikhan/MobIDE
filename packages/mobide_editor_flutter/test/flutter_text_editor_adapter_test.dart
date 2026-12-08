@@ -325,6 +325,9 @@ group('Automatic bracket and quote pairing', () {
     await adapter.attach(engine);
 
     try {
+      adapter.textController.selection =
+          const TextSelection.collapsed(offset: 0);
+
       adapter.textController.value = const TextEditingValue(
         text: '))',
         selection: TextSelection.collapsed(offset: 1),

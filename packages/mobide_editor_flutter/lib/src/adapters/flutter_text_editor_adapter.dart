@@ -33,8 +33,14 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     }
 
     _engine = controller;
-    _textController = TextEditingController(
-      text: controller.document.text,
+    final initialText = controller.document.text;
+    _textController = TextEditingController.fromValue(
+      TextEditingValue(
+        text: initialText,
+        selection: TextSelection.collapsed(
+          offset: initialText.length,
+        ),
+      ),
     );
 
     _lastValue = _textController!.value;
