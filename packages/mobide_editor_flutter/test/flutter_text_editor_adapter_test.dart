@@ -309,7 +309,7 @@ group('Automatic bracket and quote pairing', () {
 
         engine.redo();
         expect(engine.document.text, '${entry.key}${entry.value}');
-        expect(engine.selection.extentOffset, 2);
+        expect(engine.selection.extentOffset, 1);
       } finally {
         await adapter.detach();
         await engine.dispose();
