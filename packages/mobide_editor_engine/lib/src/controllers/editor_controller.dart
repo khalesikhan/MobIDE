@@ -313,6 +313,198 @@ class EditorController {
   }
 
 
+
+  /// Finds the next occurrence of [query] and selects it.
+  ///
+  /// Search wraps to the beginning when [wrap] is true.
+  /// Returns false when [query] is empty or no match exists.
+  bool findNext(
+    String query, {
+    bool caseSensitive = true,
+    bool wrap = true,
+  }) {
+    _ensureActive();
+    if (query.isEmpty) return false;
+
+    final text = _document.text;
+    final matches = _searchPattern(
+      query,
+      caseSensitive: caseSensitive,
+    ).allMatches(text);
+
+    if (matches.isEmpty) return false;
+
+    final offset = _selection.isCollapsed
+        ? _selection.extentOffset
+        : _selection.end;
+
+    RegExpMatch? result;
+    for (final match in matches) {
+      if (match.start >= offset) {
+        result = match;
+        break;
+      }
+    }
+
+    result ??= wrap ? matches.first : null;
+    if (result == null) return false;
+
+    selectRange(result.start, result.end);
+    return true;
+  }
+
+  /// Finds the previous occurrence of [query] and selects it.
+  ///
+  /// Search wraps to the end when [wrap] is true.
+  /// Returns false when [query] is empty or no match exists.
+  bool findPrevious(
+    String query, {
+    bool caseSensitive = true,
+    bool wrap = true,
+  }) {
+    _ensureActive();
+    if (query.isEmpty) return false;
+
+    final text = _document.text;
+    final matches = _searchPattern(
+      query,
+      caseSensitive: caseSensitive,
+    ).allMatches(text);
+
+    if (matches.isEmpty) return false;
+
+    final offset = _selection.isCollapsed
+        ? _selection.extentOffset
+        : _selection.start;
+
+    RegExpMatch? result;
+    for (final match in matches) {
+      if (match.end <= offset) {
+        result = match;
+      } else {
+        break;
+      }
+    }
+
+    result ??= wrap ? matches.last : null;
+    if (result == null) return false;
+
+    selectRange(result.start, result.end);
+    return true;
+  }
+
+  /// Replaces the currently selected text if it matches [query].
+  ///
+  /// Returns false when the selection is collapsed or does not match.
+  bool replaceCurrent(
+    String query,
+    String replacement, {
+    bool caseSensitive = true,
+  }) {
+    _ensureActive();
+    if (query.isEmpty || _selection.isCollapsed) return false;
+
+    final selectedText = _document.text.substring(
+      _selection.start,
+      _selection.end,
+    );
+
+    final exactPattern = RegExp(
+      '^(?:${RegExp.escape(query)})\$',
+      caseSensitive: caseSensitive,
+      unicode: true,
+    );
+
+    if (!exactPattern.hasMatch(selectedText)) return false;
+
+    replaceRange(_selection.start, _selection.end, replacement);
+    return true;
+  }
+
+  /// Replaces every non-overlapping occurrence of [query].
+  ///
+  /// All replacements are recorded as one undo operation.
+  /// The current selection is adjusted to account for text length changes.
+  /// Returns the number of matches replaced.
+  int replaceAll(
+    String query,
+    String replacement, {
+    bool caseSensitive = true,
+  }) {
+    _ensureActive();
+    if (query.isEmpty) return 0;
+
+    final currentText = _document.text;
+    final matches = _searchPattern(
+      query,
+      caseSensitive: caseSensitive,
+    ).allMatches(currentText).toList();
+
+    if (matches.isEmpty) return 0;
+
+    final oldSelection = _selection;
+
+    int adjustOffset(int offset) {
+      var accumulatedDelta = 0;
+
+      for (final match in matches) {
+        if (offset < match.start) break;
+
+        if (offset == match.start) {
+          return match.start + accumulatedDelta;
+        }
+
+        if (offset <= match.end) {
+          return match.start +
+              accumulatedDelta +
+              replacement.length;
+        }
+
+        accumulatedDelta += replacement.length -
+            (match.end - match.start);
+      }
+
+      return offset + accumulatedDelta;
+    }
+
+    final updatedText = currentText.replaceAllMapped(
+      _searchPattern(query, caseSensitive: caseSensitive),
+      (_) => replacement,
+    );
+
+    if (updatedText == currentText) return matches.length;
+
+    beginUndoGroup();
+    try {
+      replaceText(updatedText);
+
+      final adjustedBase = adjustOffset(oldSelection.baseOffset);
+      final adjustedExtent = adjustOffset(oldSelection.extentOffset);
+
+      setSelection(
+        EditorSelection(
+          baseOffset: adjustedBase,
+          extentOffset: adjustedExtent,
+        ),
+      );
+    } finally {
+      endUndoGroup();
+    }
+
+    return matches.length;
+  }
+
+  RegExp _searchPattern(
+    String query, {
+    required bool caseSensitive,
+  }) {
+    return RegExp(
+      RegExp.escape(query),
+      caseSensitive: caseSensitive,
+      unicode: true,
+    );
+  }
+
   /// Returns a copy of the text in the specified range.
   ///
   /// This operation does not modify the document or its selection.
