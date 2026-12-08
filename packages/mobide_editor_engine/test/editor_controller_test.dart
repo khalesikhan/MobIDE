@@ -1491,7 +1491,6 @@ void main() {
       expect(controller.selection.start, 2);
       expect(controller.selection.end, 5);
     });
-  });
 
 
   group('Find and replace', () {
@@ -1657,4 +1656,5 @@ void main() {
     });
   });
 
+  });
 }
