@@ -87,7 +87,7 @@ void main() {
       expect(
         tokens.where((t) => t.type == SyntaxTokenType.operator)
             .map((t) => t.lexeme),
-        ['=', '+'],
+        ['=', '+', '+', '+'],
       );
     });
 
