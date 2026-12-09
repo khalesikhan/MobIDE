@@ -17,15 +17,20 @@ class DartSyntaxDiagnosticAnalyzer {
     );
 
     return List<EditorDiagnostic>.unmodifiable(
-      result.errors.map(
-        (error) => EditorDiagnostic(
+      result.errors.map((error) {
+        final startOffset = error.offset.clamp(0, source.length).toInt();
+        final endOffset = (error.offset + error.length)
+            .clamp(startOffset, source.length)
+            .toInt();
+
+        return EditorDiagnostic(
           code: error.errorCode.name,
           message: error.message,
           severity: DiagnosticSeverity.error,
-          startOffset: error.offset,
-          length: error.length,
-        ),
-      ),
+          startOffset: startOffset,
+          length: endOffset - startOffset,
+        );
+      }),
     );
   }
 }
