@@ -1,6 +1,5 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'package:mobide_editor_flutter/mobide_editor_flutter.dart';
 
 void main() {
