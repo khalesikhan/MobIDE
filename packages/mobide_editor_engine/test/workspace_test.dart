@@ -1,27 +1,6 @@
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'package:test/test.dart';
 
-class MemoryWorkspaceProvider implements WorkspaceProvider {
-  MemoryWorkspaceProvider(this.files);
-
-  final Map<String, String> files;
-
-  @override
-  Future<List<WorkspaceFile>> listFiles() async =>
-      files.keys.map((path) => WorkspaceFile(path: path)).toList();
-
-  @override
-  Future<String> readFile(String relativePath) async {
-    final content = files[relativePath];
-
-    if (content == null) {
-      throw StateError('File not found: $relativePath');
-    }
-
-    return content;
-  }
-}
-
 void main() {
   group('WorkspaceFile', () {
     test('normalizes Windows separators', () {
@@ -79,11 +58,11 @@ void main() {
   });
 
   group('EditorWorkspace', () {
-    late MemoryWorkspaceProvider provider;
+    late MemoryWorkspaceFileSystem fileSystem;
     late EditorWorkspace workspace;
 
     setUp(() {
-      provider = MemoryWorkspaceProvider({
+      fileSystem = MemoryWorkspaceFileSystem(initialFiles: {
         'lib/z.dart': 'void z() {}',
         'lib/main.dart': 'void main() {}',
       });
@@ -91,7 +70,7 @@ void main() {
       workspace = EditorWorkspace(
         id: 'test-project',
         rootPath: '/projects/test',
-        provider: provider,
+        fileSystem: fileSystem,
       );
     });
 
@@ -109,20 +88,41 @@ void main() {
       );
     });
 
-    test('reads a file through the provider', () async {
+    test('reads a file through the file system', () async {
       expect(
         await workspace.readFile(r'lib\main.dart'),
         'void main() {}',
       );
     });
 
-    test('rejects duplicate paths from provider', () async {
-      final duplicateProvider = _DuplicateWorkspaceProvider();
+    test('checks whether a file exists', () async {
+      expect(await workspace.exists('lib/main.dart'), isTrue);
+      expect(await workspace.exists('lib/missing.dart'), isFalse);
+    });
+
+    test('writes and reads a file', () async {
+      await workspace.writeFile('lib/new.dart', 'void newFile() {}');
+
+      expect(await workspace.exists('lib/new.dart'), isTrue);
+      expect(
+        await workspace.readFile('lib/new.dart'),
+        'void newFile() {}',
+      );
+    });
+
+    test('deletes a file', () async {
+      expect(await workspace.deleteFile('lib/main.dart'), isTrue);
+      expect(await workspace.exists('lib/main.dart'), isFalse);
+      expect(await workspace.deleteFile('lib/main.dart'), isFalse);
+    });
+
+    test('rejects duplicate paths from the file system', () async {
+      final duplicateFileSystem = _DuplicateWorkspaceFileSystem();
 
       final duplicateWorkspace = EditorWorkspace(
         id: 'duplicate-project',
         rootPath: '/projects/duplicate',
-        provider: duplicateProvider,
+        fileSystem: duplicateFileSystem,
       );
 
       expect(
@@ -136,7 +136,7 @@ void main() {
         () => EditorWorkspace(
           id: ' ',
           rootPath: '/projects/test',
-          provider: provider,
+          fileSystem: fileSystem,
         ),
         throwsArgumentError,
       );
@@ -417,7 +417,7 @@ void main() {
   });
 }
 
-class _DuplicateWorkspaceProvider implements WorkspaceProvider {
+class _DuplicateWorkspaceFileSystem implements WorkspaceFileSystem {
   @override
   Future<List<WorkspaceFile>> listFiles() async => [
         WorkspaceFile(path: 'lib/main.dart'),
@@ -425,5 +425,14 @@ class _DuplicateWorkspaceProvider implements WorkspaceProvider {
       ];
 
   @override
+  Future<bool> exists(String relativePath) async => false;
+
+  @override
   Future<String> readFile(String relativePath) async => '';
+
+  @override
+  Future<void> writeFile(String relativePath, String content) async {}
+
+  @override
+  Future<bool> deleteFile(String relativePath) async => false;
 }

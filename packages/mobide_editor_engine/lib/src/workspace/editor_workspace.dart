@@ -1,14 +1,18 @@
 import 'workspace_file.dart';
-import 'workspace_provider.dart';
+import 'workspace_file_system.dart';
 
 class EditorWorkspace {
   EditorWorkspace({
     required this.id,
     required this.rootPath,
-    required this.provider,
+    required this.fileSystem,
   }) {
     if (id.trim().isEmpty) {
-      throw ArgumentError.value(id, 'id', 'Workspace ID cannot be empty.');
+      throw ArgumentError.value(
+        id,
+        'id',
+        'Workspace ID cannot be empty.',
+      );
     }
 
     if (rootPath.trim().isEmpty) {
@@ -22,10 +26,10 @@ class EditorWorkspace {
 
   final String id;
   final String rootPath;
-  final WorkspaceProvider provider;
+  final WorkspaceFileSystem fileSystem;
 
   Future<List<WorkspaceFile>> listFiles() async {
-    final files = await provider.listFiles();
+    final files = await fileSystem.listFiles();
     final paths = <String>{};
 
     for (final file in files) {
@@ -40,8 +44,22 @@ class EditorWorkspace {
     return List<WorkspaceFile>.unmodifiable(sortedFiles);
   }
 
+  Future<bool> exists(String relativePath) {
+    return fileSystem.exists(normalizeWorkspacePath(relativePath));
+  }
+
   Future<String> readFile(String relativePath) {
-    final normalizedPath = normalizeWorkspacePath(relativePath);
-    return provider.readFile(normalizedPath);
+    return fileSystem.readFile(normalizeWorkspacePath(relativePath));
+  }
+
+  Future<void> writeFile(String relativePath, String content) {
+    return fileSystem.writeFile(
+      normalizeWorkspacePath(relativePath),
+      content,
+    );
+  }
+
+  Future<bool> deleteFile(String relativePath) {
+    return fileSystem.deleteFile(normalizeWorkspacePath(relativePath));
   }
 }

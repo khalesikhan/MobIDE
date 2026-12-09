@@ -7,6 +7,7 @@ class EditorDiagnostic {
     required this.severity,
     required this.startOffset,
     required this.length,
+    this.filePath,
   })  : assert(startOffset >= 0),
         assert(length >= 0);
 
@@ -15,6 +16,11 @@ class EditorDiagnostic {
   final DiagnosticSeverity severity;
   final int startOffset;
   final int length;
+
+  /// Workspace-relative path of the file containing this diagnostic.
+  ///
+  /// Null when the diagnostic is not associated with a workspace file.
+  final String? filePath;
 
   int get endOffset => startOffset + length;
 
@@ -25,7 +31,8 @@ class EditorDiagnostic {
       other.message == message &&
       other.severity == severity &&
       other.startOffset == startOffset &&
-      other.length == length;
+      other.length == length &&
+      other.filePath == filePath;
 
   @override
   int get hashCode => Object.hash(
@@ -34,5 +41,6 @@ class EditorDiagnostic {
         severity,
         startOffset,
         length,
+        filePath,
       );
 }

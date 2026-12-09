@@ -14,7 +14,6 @@ export 'src/diagnostics/editor_diagnostic.dart';
 export 'src/diagnostics/dart_syntax_diagnostic_analyzer.dart';
 
 export 'src/workspace/workspace_file.dart';
-export 'src/workspace/workspace_provider.dart';
 export 'src/workspace/editor_workspace.dart';
 export 'src/workspace/open_document_store.dart';
 export 'src/workspace/workspace_file_system.dart';

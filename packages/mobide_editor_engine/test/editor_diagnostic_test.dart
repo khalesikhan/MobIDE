@@ -19,6 +19,20 @@ void main() {
       expect(diagnostic.startOffset, 10);
       expect(diagnostic.length, 1);
       expect(diagnostic.endOffset, 11);
+      expect(diagnostic.filePath, isNull);
+    });
+
+    test('stores an optional workspace file path', () {
+      const diagnostic = EditorDiagnostic(
+        code: 'undefined_identifier',
+        message: 'Undefined name.',
+        severity: DiagnosticSeverity.error,
+        startOffset: 4,
+        length: 3,
+        filePath: 'lib/main.dart',
+      );
+
+      expect(diagnostic.filePath, 'lib/main.dart');
     });
 
     test('supports zero-length diagnostic ranges', () {
@@ -40,6 +54,7 @@ void main() {
         severity: DiagnosticSeverity.info,
         startOffset: 2,
         length: 3,
+        filePath: 'lib/main.dart',
       );
 
       const second = EditorDiagnostic(
@@ -48,13 +63,36 @@ void main() {
         severity: DiagnosticSeverity.info,
         startOffset: 2,
         length: 3,
+        filePath: 'lib/main.dart',
       );
 
       expect(first, second);
       expect(first.hashCode, second.hashCode);
     });
 
-    test('detects different diagnostic values', () {
+    test('treats diagnostics from different files as different', () {
+      const first = EditorDiagnostic(
+        code: 'undefined_identifier',
+        message: 'Undefined name.',
+        severity: DiagnosticSeverity.error,
+        startOffset: 2,
+        length: 3,
+        filePath: 'lib/main.dart',
+      );
+
+      const second = EditorDiagnostic(
+        code: 'undefined_identifier',
+        message: 'Undefined name.',
+        severity: DiagnosticSeverity.error,
+        startOffset: 2,
+        length: 3,
+        filePath: 'lib/helper.dart',
+      );
+
+      expect(first, isNot(second));
+    });
+
+    test('detects different diagnostic severity values', () {
       const first = EditorDiagnostic(
         code: 'test',
         message: 'Test message',
