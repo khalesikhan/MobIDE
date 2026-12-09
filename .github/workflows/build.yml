@@ -22,6 +22,14 @@ jobs:
       - name: Get engine dependencies
         working-directory: packages/mobide_editor_engine
         run: dart pub get
+      - name: Show resolved Analyzer version
+        working-directory: packages/mobide_editor_engine
+        run: |
+          if dart pub deps --json > /tmp/mobide-engine-deps.json; then
+            python3 -c 'import json; d=json.load(open("/tmp/mobide-engine-deps.json")); p=next((x for x in d["packages"] if x["name"] == "analyzer"), None); print("Resolved analyzer version:", p["version"] if p else "Not found")' || echo "Analyzer version diagnostic unavailable; continuing."
+          else
+            echo "Dependency diagnostic unavailable; continuing."
+          fi
 
       - name: Analyze engine
         working-directory: packages/mobide_editor_engine
