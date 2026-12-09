@@ -7,3 +7,7 @@ export 'src/models/editor_history_state.dart';
 export 'src/syntax/syntax_token.dart';
 export 'src/syntax/syntax_token_type.dart';
 export 'src/syntax/dart_syntax_analyzer.dart';
+
+export 'src/diagnostics/diagnostic_severity.dart';
+export 'src/diagnostics/editor_diagnostic.dart';
+export 'src/diagnostics/dart_syntax_diagnostic_analyzer.dart';
