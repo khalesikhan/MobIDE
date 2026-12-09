@@ -5,6 +5,10 @@ class OpenDocumentStore {
   final Map<String, EditorDocument> _documents = {};
   final Map<String, String> _savedTexts = {};
 
+  /// An immutable snapshot of open documents keyed by workspace-relative path.
+  Map<String, EditorDocument> get documentsByPath =>
+      Map<String, EditorDocument>.unmodifiable(_documents);
+
   int get length => _documents.length;
 
   bool get isEmpty => _documents.isEmpty;
