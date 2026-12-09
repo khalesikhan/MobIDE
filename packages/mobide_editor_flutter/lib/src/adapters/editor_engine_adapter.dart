@@ -5,5 +5,8 @@ abstract interface class EditorEngineAdapter {
 
   Future<void> attach(EditorController controller);
 
+  /// Updates diagnostics displayed by the attached editor.
+  void updateDiagnostics(List<EditorDiagnostic> diagnostics);
+
   Future<void> detach();
 }

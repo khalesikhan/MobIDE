@@ -76,11 +76,12 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
         previousValue,
         currentValue,
       );
-    } else {
+    } else if (currentValue.selection != previousValue.selection ||
+        currentValue.composing != previousValue.composing) {
       _applySelectionChange(engine, currentValue.selection);
     }
 
-    _lastValue = textController.value;
+    _lastValue = currentValue;
   }
 
   void _applyTextChange(
@@ -493,6 +494,22 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
   }
 
   @override
+  void updateDiagnostics(List<EditorDiagnostic> diagnostics) {
+    final controller = _textController;
+
+    if (controller == null || _isDetached) {
+      throw StateError('Editor adapter is not attached.');
+    }
+
+    if (controller is! SyntaxTextEditingController) {
+      throw StateError(
+        'The attached text controller does not support diagnostics.',
+      );
+    }
+
+    controller.setDiagnostics(diagnostics);
+  }
+
   Future<void> detach() async {
     if (_isDetached) return;
 

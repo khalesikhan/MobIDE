@@ -183,6 +183,37 @@ void main() {
       expect(engine.document.text, 'Updated');
     });
 
+    test('forwards diagnostics to the syntax text controller', () async {
+      await adapter.attach(engine);
+
+      const diagnostic = EditorDiagnostic(
+        code: 'test_error',
+        message: 'Test diagnostic',
+        severity: DiagnosticSeverity.error,
+        startOffset: 0,
+        length: 5,
+      );
+
+      adapter.updateDiagnostics(const [diagnostic]);
+
+      final controller = adapter.textController;
+      expect(controller, isA<SyntaxTextEditingController>());
+      expect(
+        (controller as SyntaxTextEditingController).diagnostics,
+        [diagnostic],
+      );
+    });
+
+    test('rejects diagnostics after detach', () async {
+      await adapter.attach(engine);
+      await adapter.detach();
+
+      expect(
+        () => adapter.updateDiagnostics(const []),
+        throwsStateError,
+      );
+    });
+
     test('detaches and releases the Flutter controller', () async {
       await adapter.attach(engine);
 

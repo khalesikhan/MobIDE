@@ -20,6 +20,10 @@ class _EditorPageState extends State<EditorPage> {
   late final FlutterTextEditorAdapter _adapter;
   late final TextEditingController _textController;
 
+  late final SyntaxDiagnosticsController _diagnosticsController;
+  late final StreamSubscription<List<EditorDiagnostic>>
+      _diagnosticsSubscription;
+
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _replaceController = TextEditingController();
   final FocusNode _editorFocusNode = FocusNode();
@@ -43,9 +47,22 @@ class _EditorPageState extends State<EditorPage> {
     _adapter = FlutterTextEditorAdapter();
     unawaited(_adapter.attach(_engine));
     _textController = _adapter.textController;
+
+    _diagnosticsController = SyntaxDiagnosticsController(
+      textController: _textController,
+      path: 'main.dart',
+    );
+
+    _diagnosticsSubscription =
+        _diagnosticsController.diagnostics.listen((diagnostics) {
+      if (!mounted) return;
+      _adapter.updateDiagnostics(diagnostics);
+    });
   }
 
   Future<void> _releaseEditor() async {
+    await _diagnosticsSubscription.cancel();
+    await _diagnosticsController.dispose();
     await _adapter.detach();
     await _engine.dispose();
   }
@@ -55,7 +72,9 @@ class _EditorPageState extends State<EditorPage> {
     _searchController.dispose();
     _replaceController.dispose();
     _editorFocusNode.dispose();
+
     unawaited(_releaseEditor());
+
     super.dispose();
   }
 
