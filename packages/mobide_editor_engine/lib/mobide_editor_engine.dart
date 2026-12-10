@@ -18,4 +18,5 @@ export 'src/workspace/editor_workspace.dart';
 export 'src/workspace/open_document_store.dart';
 export 'src/workspace/workspace_file_system.dart';
 export 'src/workspace/workspace_snapshot.dart';
+export 'src/workspace/workspace_resource_provider.dart';
 export 'src/workspace/memory_workspace_file_system.dart';
