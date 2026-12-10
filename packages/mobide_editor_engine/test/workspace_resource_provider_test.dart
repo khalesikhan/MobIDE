@@ -1,5 +1,7 @@
 import 'dart:io' as io;
 
+import 'package:analyzer/file_system/file_system.dart' as fs;
+
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'package:test/test.dart';
 
@@ -314,7 +316,7 @@ void main() {
 
         final resolved = linkedFile.resolveSymbolicLinksSync();
         expect(resolved.path, '$workspaceRoot/secret.txt');
-        expect(resolved.readAsStringSync(), 'snapshot content');
+        expect((resolved as fs.File).readAsStringSync(), 'snapshot content');
 
         provider.dispose();
       } finally {
