@@ -22,3 +22,4 @@ export 'src/workspace/workspace_resource_provider.dart';
 export 'src/analysis/analysis_configuration.dart';
 export 'src/analysis/dart_analysis_context_manager.dart';
 export 'src/workspace/memory_workspace_file_system.dart';
+export 'src/analysis/dart_project_analysis_service.dart';
