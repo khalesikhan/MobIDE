@@ -339,8 +339,8 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
     final childPath = folder.canonicalizePath(relPath);
     owner._validatePath(childPath);
 
-    if (owner._isVirtualPath(path) &&
-        !owner._isVirtualPath(childPath)) {
+    if (owner._isWorkspacePath(path) &&
+        !owner._isWorkspacePath(childPath)) {
       throw ArgumentError.value(
         relPath,
         'relPath',
@@ -368,26 +368,44 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   }
 
   @override
-  fs.Resource getChild(String relPath) =>
-      owner.getResource(canonicalizePath(relPath));
-
-  @override
-  fs.File getChildAssumingFile(String relPath) {
+  fs.Resource getChild(String relPath) {
     final childPath = canonicalizePath(relPath);
     if (owner._isVirtualAncestor(path) &&
         !owner._isWorkspacePath(childPath)) {
       throw ArgumentError.value(
         relPath,
         'relPath',
-        'A virtual ancestor cannot expose files outside the workspace.',
+        'A virtual ancestor cannot expose resources outside the workspace.',
+      );
+    }
+    return owner.getResource(childPath);
+  }
+
+  @override
+  fs.File getChildAssumingFile(String relPath) {
+    final childPath = canonicalizePath(relPath);
+    if (owner._isVirtualAncestor(path) &&
+        !owner._isWorkspacePath(childPath)) {
+      return _WorkspaceFile(
+        owner,
+        owner._memoryProvider.getFile(childPath),
       );
     }
     return owner.getFile(childPath);
   }
 
   @override
-  fs.Folder getChildAssumingFolder(String relPath) =>
-      owner.getFolder(canonicalizePath(relPath));
+  fs.Folder getChildAssumingFolder(String relPath) {
+    final childPath = canonicalizePath(relPath);
+    if (owner._isVirtualAncestor(path) &&
+        !owner._isWorkspacePath(childPath)) {
+      return _WorkspaceFolder(
+        owner,
+        owner._memoryProvider.getFolder(childPath),
+      );
+    }
+    return owner.getFolder(childPath);
+  }
 
   @override
   List<fs.Resource> getChildren() =>

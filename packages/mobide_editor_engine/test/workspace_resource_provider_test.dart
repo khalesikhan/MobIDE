@@ -131,10 +131,11 @@ void main() {
           () => parent.getChild('outside.txt'),
           throwsArgumentError,
         );
-        expect(
-          () => parent.getChildAssumingFile('outside.txt'),
-          throwsArgumentError,
-        );
+        final virtualOutsideFile =
+            parent.getChildAssumingFile('outside.txt');
+
+        expect(virtualOutsideFile.path, outsideFile.path);
+        expect(virtualOutsideFile.exists, isFalse);
 
         provider.dispose();
       } finally {
