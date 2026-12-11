@@ -114,6 +114,94 @@ void main() {
       }
     });
 
+    test('analyzes all Dart workspace files and aggregates diagnostics',
+        () async {
+      final snapshot = await createAnalysisSnapshot({
+        'README.md': '# Sample project',
+        'assets/data.json': '{"enabled": true}',
+        'lib/main.dart': '''
+import 'helper.dart';
+
+void main() {
+  final helper = Helper();
+  helper.value();
+}
+''',
+        'lib/helper.dart': '''
+class Helper {
+  String value() => 'ok';
+}
+''',
+        'lib/broken.dart': '''
+void broken() {
+  missingFunction();
+}
+''',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final diagnostics = await service.analyzeWorkspace();
+
+        expect(
+          diagnostics,
+          isNotEmpty,
+          reason: 'The undefined function should produce a diagnostic.',
+        );
+
+        expect(
+          diagnostics.where(
+            (item) => item.filePath == 'lib/main.dart',
+          ),
+          isEmpty,
+          reason: 'The main file should resolve its imported symbols.',
+        );
+
+        expect(
+          diagnostics.where(
+            (item) => item.filePath == 'lib/helper.dart',
+          ),
+          isEmpty,
+          reason: 'The helper file should not contain diagnostics.',
+        );
+
+        final brokenDiagnostics = diagnostics.where(
+          (item) =>
+              item.filePath == 'lib/broken.dart' &&
+              item.message.contains('missingFunction') &&
+              item.severity == DiagnosticSeverity.error,
+        );
+
+        expect(
+          brokenDiagnostics,
+          isNotEmpty,
+          reason: 'The semantic error should be associated with broken.dart.',
+        );
+
+        expect(
+          diagnostics.every(
+            (item) => item.filePath != null &&
+                item.filePath!.endsWith('.dart'),
+          ),
+          isTrue,
+          reason: 'Non-Dart workspace files must not be analyzed.',
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
     test('rejects files that are not Dart files', () async {
       final snapshot = await createAnalysisSnapshot({
         'lib/main.dart': 'void main() {}',

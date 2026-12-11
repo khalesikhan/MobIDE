@@ -65,6 +65,31 @@ class DartProjectAnalysisService {
     );
   }
 
+  /// Analyzes every Dart file in the captured workspace snapshot.
+  ///
+  /// Files are analyzed sequentially in sorted workspace path order.
+  /// Diagnostics retain their workspace-relative file paths.
+  Future<List<EditorDiagnostic>> analyzeWorkspace() async {
+    final diagnostics = <EditorDiagnostic>[];
+
+    final dartFiles = _contextManager.snapshot.files
+        .where((file) => file.extension == '.dart')
+        .toList()
+      ..sort((a, b) => a.path.compareTo(b.path));
+
+    for (final file in dartFiles) {
+      final absolutePath = p.join(
+        _contextManager.configuration.workspaceRoot,
+        file.path,
+      );
+
+      final fileDiagnostics = await analyzeFile(absolutePath);
+      diagnostics.addAll(fileDiagnostics);
+    }
+
+    return List<EditorDiagnostic>.unmodifiable(diagnostics);
+  }
+
   DiagnosticSeverity _mapSeverity(String severity) {
     switch (severity.toUpperCase()) {
       case 'ERROR':
