@@ -6,7 +6,7 @@ import '../workspace/workspace_resource_provider.dart';
 import '../workspace/workspace_snapshot.dart';
 import 'analysis_configuration.dart';
 
-/// Owns the Analyzer contexts and the resource provider for one snapshot.
+/// Owns Analyzer contexts and the resource provider for one workspace.
 class DartAnalysisContextManager {
   factory DartAnalysisContextManager({
     required WorkspaceSnapshot snapshot,
@@ -42,41 +42,35 @@ class DartAnalysisContextManager {
   }
 
   DartAnalysisContextManager._({
-    required this.snapshot,
+    required WorkspaceSnapshot snapshot,
     required this.configuration,
     required WorkspaceResourceProvider resourceProvider,
     required AnalysisContextCollection collection,
-  })  : _resourceProvider = resourceProvider,
+  })  : _snapshot = snapshot,
+        _resourceProvider = resourceProvider,
         _collection = collection;
 
-  final WorkspaceSnapshot snapshot;
-  final AnalysisConfiguration configuration;
+  WorkspaceSnapshot _snapshot;
 
+  WorkspaceSnapshot get snapshot => _snapshot;
+
+  final AnalysisConfiguration configuration;
   final WorkspaceResourceProvider _resourceProvider;
   final AnalysisContextCollection _collection;
 
   bool _disposed = false;
 
-  /// Returns the analysis context for a file in the captured workspace.
+  /// Returns the analysis context for a file in the current workspace.
   AnalysisContext contextFor(String absolutePath) {
     _ensureActive();
+    _validateAbsolutePath(absolutePath);
 
-    if (!p.context.isAbsolute(absolutePath) ||
-        p.context.normalize(absolutePath) != absolutePath ||
-        !p.context.isWithin(configuration.workspaceRoot, absolutePath)) {
-      throw ArgumentError.value(
-        absolutePath,
-        'absolutePath',
-        'Path must be a normalized file path inside the workspace.',
-      );
-    }
-
-    final relativePath = p.context.relative(
+    final relativePath = p.relative(
       absolutePath,
       from: configuration.workspaceRoot,
     );
 
-    if (!snapshot.containsFile(relativePath)) {
+    if (!_snapshot.containsFile(relativePath)) {
       throw ArgumentError.value(
         absolutePath,
         'absolutePath',
@@ -85,6 +79,109 @@ class DartAnalysisContextManager {
     }
 
     return _collection.contextFor(absolutePath);
+  }
+
+  /// Updates the workspace snapshot and notifies Analyzer about file changes.
+  ///
+  /// Returns workspace-relative paths that should be analyzed again.
+  /// Directly changed paths are always included. Analyzer-reported affected
+  /// paths are included when they belong to this workspace.
+  Future<Set<String>> updateSnapshot(
+    WorkspaceSnapshot snapshot,
+  ) async {
+    _ensureActive();
+
+    if (snapshot.workspaceId != _snapshot.workspaceId) {
+      throw ArgumentError.value(
+        snapshot.workspaceId,
+        'snapshot.workspaceId',
+        'Workspace identity cannot change.',
+      );
+    }
+
+    if (snapshot.rootPath != configuration.workspaceRoot) {
+      throw ArgumentError.value(
+        snapshot.rootPath,
+        'snapshot.rootPath',
+        'Workspace root path cannot change.',
+      );
+    }
+
+    final updatedPaths = _resourceProvider.updateSnapshot(snapshot);
+
+    if (updatedPaths.isEmpty) {
+      _snapshot = snapshot;
+      return const <String>{};
+    }
+
+    _snapshot = snapshot;
+
+    final dartUpdatedPaths = updatedPaths
+        .where((path) => p.extension(path) == '.dart')
+        .toSet();
+
+    if (dartUpdatedPaths.isEmpty) {
+      return const <String>{};
+    }
+
+    final contexts = <AnalysisContext>{};
+    final affectedPaths = <String>{...dartUpdatedPaths};
+
+    for (final relativePath in dartUpdatedPaths) {
+      final absolutePath = p.join(
+        configuration.workspaceRoot,
+        relativePath,
+      );
+
+      final context = _collection.contextFor(absolutePath);
+      context.changeFile(absolutePath);
+      contexts.add(context);
+    }
+
+    for (final context in contexts) {
+      final analyzerAffectedPaths =
+          await context.applyPendingFileChanges();
+
+      for (final absolutePath in analyzerAffectedPaths) {
+        if (!_isWorkspacePath(absolutePath) ||
+            p.extension(absolutePath) != '.dart') {
+          continue;
+        }
+
+        affectedPaths.add(
+          p.relative(
+            absolutePath,
+            from: configuration.workspaceRoot,
+          ),
+        );
+      }
+    }
+
+    return Set<String>.unmodifiable(affectedPaths);
+  }
+
+  void _validateAbsolutePath(String absolutePath) {
+    if (!p.context.isAbsolute(absolutePath) ||
+        p.context.normalize(absolutePath) != absolutePath ||
+        !p.context.isWithin(
+          configuration.workspaceRoot,
+          absolutePath,
+        )) {
+      throw ArgumentError.value(
+        absolutePath,
+        'absolutePath',
+        'Path must be a normalized file path inside the workspace.',
+      );
+    }
+  }
+
+  bool _isWorkspacePath(String absolutePath) {
+    return p.context.isAbsolute(absolutePath) &&
+        p.context.normalize(absolutePath) == absolutePath &&
+        p.context.isWithin(
+          configuration.workspaceRoot,
+          absolutePath,
+        );
   }
 
   void _ensureActive() {
