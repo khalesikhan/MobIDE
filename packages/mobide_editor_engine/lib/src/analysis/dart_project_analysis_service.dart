@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import '../diagnostics/diagnostic_severity.dart';
 import '../diagnostics/editor_diagnostic.dart';
 import 'dart_analysis_context_manager.dart';
+import '../workspace/workspace_snapshot.dart';
 
 /// Performs project-aware semantic analysis of Dart workspace files.
 class DartProjectAnalysisService {
