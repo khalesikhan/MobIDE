@@ -386,6 +386,216 @@ void main() {}
       }
     });
 
+    test('reanalyzes unsaved content in an open document', () async {
+      const initialText = 'void main() {}';
+
+      final workspace = EditorWorkspace(
+        id: 'project-analysis-test',
+        rootPath: '/mobide/project_analysis_test',
+        fileSystem: MemoryWorkspaceFileSystem(
+          initialFiles: {
+            'lib/main.dart': initialText,
+          },
+        ),
+      );
+
+      final openDocuments = OpenDocumentStore();
+
+      openDocuments.open(
+        'lib/main.dart',
+        const EditorDocument(
+          id: 'main-document',
+          text: initialText,
+        ),
+      );
+
+      final snapshot = await WorkspaceSnapshot.capture(
+        workspace: workspace,
+        openDocuments: openDocuments,
+      );
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final initialDiagnostics = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        expect(
+          initialDiagnostics.where(
+            (item) => item.severity == DiagnosticSeverity.error,
+          ),
+          isEmpty,
+        );
+
+        openDocuments.update(
+          'lib/main.dart',
+          const EditorDocument(
+            id: 'main-document',
+            text: '''
+void main() {
+  missingFunction();
+}
+''',
+            revision: 1,
+          ),
+        );
+
+        expect(
+          await workspace.readFile('lib/main.dart'),
+          initialText,
+          reason: 'Unsaved edits must not modify the persisted workspace file.',
+        );
+
+        final updatedSnapshot = await WorkspaceSnapshot.capture(
+          workspace: workspace,
+          openDocuments: openDocuments,
+        );
+
+        final affectedPaths = await service.updateWorkspace(
+          updatedSnapshot,
+        );
+
+        expect(affectedPaths, contains('lib/main.dart'));
+
+        final updatedDiagnostics = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        expect(
+          updatedDiagnostics.any(
+            (item) =>
+                item.severity == DiagnosticSeverity.error &&
+                item.message.contains('missingFunction'),
+          ),
+          isTrue,
+          reason: 'Analysis must use the unsaved content of the open document.',
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
+    test('analyzes a newly added Dart file after workspace update', () async {
+      final snapshot = await createAnalysisSnapshot({
+        'lib/main.dart': 'void main() {}',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        await service.analyzeWorkspace();
+
+        final updatedSnapshot = await createAnalysisSnapshot({
+          'lib/main.dart': 'void main() {}',
+          'lib/new_file.dart': '''
+void newFunction() {
+  missingFunction();
+}
+''',
+        });
+
+        final affected = await service.updateWorkspace(updatedSnapshot);
+
+        expect(affected, contains('lib/new_file.dart'));
+
+        final diagnostics = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/new_file.dart',
+        );
+
+        expect(
+          diagnostics.any(
+            (item) =>
+                item.severity == DiagnosticSeverity.error &&
+                item.message.contains('missingFunction'),
+          ),
+          isTrue,
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
+    test('removes deleted file diagnostics from workspace analysis', () async {
+      final snapshot = await createAnalysisSnapshot({
+        'lib/main.dart': 'void main() {}',
+        'lib/removed.dart': '''
+void removedFunction() {
+  missingFunction();
+}
+''',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final initialDiagnostics = await service.analyzeWorkspace();
+
+        expect(
+          initialDiagnostics.any(
+            (item) => item.filePath == 'lib/removed.dart',
+          ),
+          isTrue,
+        );
+
+        final updatedSnapshot = await createAnalysisSnapshot({
+          'lib/main.dart': 'void main() {}',
+        });
+
+        final affected = await service.updateWorkspace(updatedSnapshot);
+
+        expect(affected, contains('lib/removed.dart'));
+
+        final updatedDiagnostics = await service.analyzeWorkspace();
+
+        expect(
+          updatedDiagnostics.any(
+            (item) => item.filePath == 'lib/removed.dart',
+          ),
+          isFalse,
+        );
+
+        expect(
+          () => service.analyzeFile(
+            '/mobide/project_analysis_test/lib/removed.dart',
+          ),
+          throwsArgumentError,
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
     test('rejects files that are not Dart files', () async {
       final snapshot = await createAnalysisSnapshot({
         'lib/main.dart': 'void main() {}',
