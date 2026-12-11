@@ -280,7 +280,11 @@ class Helper {}
 
     test('reuses cached diagnostics when file content is unchanged', () async {
       final snapshot = await createAnalysisSnapshot({
-        'lib/main.dart': 'void main() {}',
+        'lib/main.dart': '''
+void main() {
+  missingFunction();
+}
+''',
       });
 
       final manager = DartAnalysisContextManager(
@@ -300,6 +304,7 @@ class Helper {}
           '/mobide/project_analysis_test/lib/main.dart',
         );
 
+        expect(firstResult, isNotEmpty);
         final secondResult = await service.analyzeFile(
           '/mobide/project_analysis_test/lib/main.dart',
         );

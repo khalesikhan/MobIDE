@@ -54,33 +54,33 @@ class DartProjectAnalysisService {
 
     final sourceLength = result.content.length;
 
-    final diagnostics = List<EditorDiagnostic>.unmodifiable(
-      result.errors.map((error) {
-        final startOffset = error.offset
-            .clamp(0, sourceLength)
-            .toInt();
+    final diagnostics = result.errors.map((error) {
+      final startOffset = error.offset
+          .clamp(0, sourceLength)
+          .toInt();
 
-        final endOffset = (error.offset + error.length)
-            .clamp(startOffset, sourceLength)
-            .toInt();
+      final endOffset = (error.offset + error.length)
+          .clamp(startOffset, sourceLength)
+          .toInt();
 
-        return EditorDiagnostic(
-          code: error.errorCode.name,
-          message: error.message,
-          severity: _mapSeverity(error.errorCode.errorSeverity.name),
-          startOffset: startOffset,
-          length: endOffset - startOffset,
-          filePath: relativePath,
-        );
-      }),
-    );
+      return EditorDiagnostic(
+        code: error.errorCode.name,
+        message: error.message,
+        severity: _mapSeverity(error.errorCode.errorSeverity.name),
+        startOffset: startOffset,
+        length: endOffset - startOffset,
+        filePath: relativePath,
+      );
+    }).toList(growable: false);
 
-    _cache[relativePath] = _AnalysisCacheEntry(
+    final cacheEntry = _AnalysisCacheEntry(
       source: currentSource,
       diagnostics: diagnostics,
     );
 
-    return diagnostics;
+    _cache[relativePath] = cacheEntry;
+
+    return cacheEntry.diagnostics;
   }
 
   /// Updates the workspace snapshot and invalidates affected cached results.
