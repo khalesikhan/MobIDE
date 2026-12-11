@@ -585,8 +585,8 @@ void removedFunction() {
           isFalse,
         );
 
-        expect(
-          () => service.analyzeFile(
+        await expectLater(
+          service.analyzeFile(
             '/mobide/project_analysis_test/lib/removed.dart',
           ),
           throwsArgumentError,
