@@ -14,7 +14,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.50.3'
 
       - name: Show Dart version
         run: dart --version
@@ -65,7 +65,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          channel: stable
+          flutter-version: '3.50.3'
 
       - name: Show Flutter and Dart versions
         run: |
