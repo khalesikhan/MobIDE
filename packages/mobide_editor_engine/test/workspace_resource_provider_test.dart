@@ -7,10 +7,11 @@ import 'package:test/test.dart';
 
 Future<WorkspaceSnapshot> createSnapshot(
   String rootPath, {
+  String workspaceId = 'provider-test',
   Map<String, String> files = const {},
 }) async {
   final workspace = EditorWorkspace(
-    id: 'provider-test',
+    id: workspaceId,
     rootPath: rootPath,
     fileSystem: MemoryWorkspaceFileSystem(initialFiles: files),
   );
@@ -167,6 +168,139 @@ void main() {
         () => folder.getChildAssumingFolder('../../outside'),
         throwsArgumentError,
       );
+
+      provider.dispose();
+    });
+
+    test('updates changed, added, and removed snapshot files', () async {
+      final original = await createSnapshot(
+        '/mobide/provider',
+        files: {
+          'lib/main.dart': 'void main() {}',
+          'lib/keep.dart': 'class Keep {}',
+          'lib/old/removed.dart': 'class Removed {}',
+        },
+      );
+      final provider = WorkspaceResourceProvider(snapshot: original);
+
+      final updated = await createSnapshot(
+        '/mobide/provider',
+        files: {
+          'lib/main.dart': 'void main() { print(1); }',
+          'lib/keep.dart': 'class Keep {}',
+          'lib/new/deep/added.dart': 'class Added {}',
+        },
+      );
+
+      final changedPaths = provider.updateSnapshot(updated);
+
+      expect(
+        changedPaths,
+        equals({
+          'lib/main.dart',
+          'lib/new/deep/added.dart',
+          'lib/old/removed.dart',
+        }),
+      );
+
+      expect(
+        provider.getFile('/mobide/provider/lib/main.dart').readAsStringSync(),
+        'void main() { print(1); }',
+      );
+      expect(
+        provider.getFile('/mobide/provider/lib/keep.dart').readAsStringSync(),
+        'class Keep {}',
+      );
+      expect(
+        provider.getFile('/mobide/provider/lib/new/deep/added.dart')
+            .readAsStringSync(),
+        'class Added {}',
+      );
+      expect(
+        provider.getFile('/mobide/provider/lib/old/removed.dart').exists,
+        isFalse,
+      );
+      expect(
+        provider.getFolder('/mobide/provider/lib/old').exists,
+        isFalse,
+      );
+      expect(
+        provider.getFolder('/mobide/provider/lib/new/deep').exists,
+        isTrue,
+      );
+
+      provider.dispose();
+    });
+
+    test('preserves non-empty folders when removing a file', () async {
+      final original = await createSnapshot(
+        '/mobide/provider',
+        files: {
+          'lib/remove.dart': 'class Remove {}',
+          'lib/keep.dart': 'class Keep {}',
+        },
+      );
+      final provider = WorkspaceResourceProvider(snapshot: original);
+
+      final updated = await createSnapshot(
+        '/mobide/provider',
+        files: {'lib/keep.dart': 'class Keep {}'},
+      );
+
+      provider.updateSnapshot(updated);
+
+      expect(provider.getFolder('/mobide/provider/lib').exists, isTrue);
+      expect(
+        provider.getFile('/mobide/provider/lib/keep.dart').exists,
+        isTrue,
+      );
+
+      provider.dispose();
+    });
+
+    test('rejects snapshots from a different workspace identity', () async {
+      final original = await createSnapshot('/mobide/provider');
+      final provider = WorkspaceResourceProvider(snapshot: original);
+      final other = await createSnapshot(
+        '/mobide/provider',
+        workspaceId: 'another-workspace',
+      );
+
+      expect(() => provider.updateSnapshot(other), throwsArgumentError);
+      expect(provider.snapshot, same(original));
+
+      provider.dispose();
+    });
+
+    test('rejects snapshots with a different workspace root', () async {
+      final original = await createSnapshot('/mobide/provider');
+      final provider = WorkspaceResourceProvider(snapshot: original);
+      final other = await createSnapshot('/mobide/other');
+
+      expect(() => provider.updateSnapshot(other), throwsArgumentError);
+      expect(provider.snapshot, same(original));
+
+      provider.dispose();
+    });
+
+    test('updated snapshot resources remain read-only', () async {
+      final original = await createSnapshot('/mobide/provider');
+      final provider = WorkspaceResourceProvider(snapshot: original);
+      final updated = await createSnapshot(
+        '/mobide/provider',
+        files: {'lib/main.dart': 'void main() {}'},
+      );
+
+      provider.updateSnapshot(updated);
+
+      final file = provider.getFile('/mobide/provider/lib/main.dart');
+
+      expect(file.readAsStringSync(), 'void main() {}');
+      expect(
+        () => file.writeAsStringSync('changed'),
+        throwsUnsupportedError,
+      );
+      expect(() => file.delete(), throwsUnsupportedError);
 
       provider.dispose();
     });

@@ -17,13 +17,17 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
         _physicalProvider =
             physicalProvider ?? PhysicalResourceProvider.INSTANCE,
         _memoryProvider = MemoryResourceProvider(context: p.context) {
+    _snapshot = snapshot;
     _populateSnapshot(snapshot);
   }
 
   final fs.ResourceProvider _physicalProvider;
   final MemoryResourceProvider _memoryProvider;
   final String rootPath;
+  late WorkspaceSnapshot _snapshot;
   bool _disposed = false;
+
+  WorkspaceSnapshot get snapshot => _snapshot;
 
   @override
   p.Context get pathContext => p.context;
@@ -192,6 +196,119 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
     _ensureActive();
     final folder = _physicalProvider.getStateLocation(pluginId);
     return folder == null ? null : _WorkspaceFolder(this, folder);
+  }
+
+  /// Updates the internal workspace snapshot without exposing write access.
+  ///
+  /// Returns the relative paths of added, changed, and removed files.
+  Set<String> updateSnapshot(WorkspaceSnapshot snapshot) {
+    _ensureActive();
+
+    if (snapshot.workspaceId != _snapshot.workspaceId) {
+      throw ArgumentError.value(
+        snapshot.workspaceId,
+        'snapshot.workspaceId',
+        'Workspace identity cannot change.',
+      );
+    }
+
+    if (snapshot.rootPath != rootPath) {
+      throw ArgumentError.value(
+        snapshot.rootPath,
+        'snapshot.rootPath',
+        'Workspace root path cannot change.',
+      );
+    }
+
+    final previous = _snapshot.contents;
+    final next = snapshot.contents;
+
+    final removed = previous.keys
+        .where((path) => !next.containsKey(path))
+        .toList()
+      ..sort((a, b) => b.length.compareTo(a.length));
+
+    final added = next.keys
+        .where((path) => !previous.containsKey(path))
+        .toList()
+      ..sort();
+
+    final changed = next.keys
+        .where(
+          (path) =>
+              previous.containsKey(path) &&
+              previous[path] != next[path],
+        )
+        .toList()
+      ..sort();
+
+    for (final relativePath in removed) {
+      _memoryProvider.deleteFile(_absolutePath(relativePath));
+      _removeEmptyParentFolders(relativePath);
+    }
+
+    for (final relativePath in changed) {
+      _memoryProvider.modifyFile(
+        _absolutePath(relativePath),
+        next[relativePath]!,
+      );
+    }
+
+    for (final relativePath in added) {
+      _ensureParentFolders(relativePath);
+      _memoryProvider.newFile(
+        _absolutePath(relativePath),
+        next[relativePath]!,
+      );
+    }
+
+    _snapshot = snapshot;
+
+    final updatedPaths = <String>{
+      ...removed,
+      ...changed,
+      ...added,
+    }.toList()
+      ..sort();
+
+    return Set<String>.unmodifiable(updatedPaths);
+  }
+
+  String _absolutePath(String relativePath) {
+    return pathContext.joinAll([
+      rootPath,
+      ...relativePath.split('/'),
+    ]);
+  }
+
+  void _ensureParentFolders(String relativePath) {
+    final segments = relativePath.split('/');
+    var current = rootPath;
+
+    for (final segment in segments.take(segments.length - 1)) {
+      current = pathContext.join(current, segment);
+
+      final folder = _memoryProvider.getFolder(current);
+      if (!folder.exists) {
+        _memoryProvider.newFolder(current);
+      }
+    }
+  }
+
+  void _removeEmptyParentFolders(String relativePath) {
+    var current = pathContext.dirname(_absolutePath(relativePath));
+
+    while (current != rootPath &&
+        pathContext.isWithin(rootPath, current)) {
+      final folder = _memoryProvider.getFolder(current);
+
+      if (!folder.exists || folder.getChildren().isNotEmpty) {
+        break;
+      }
+
+      folder.delete();
+      current = pathContext.dirname(current);
+    }
   }
 
   /// Prevents further resource lookups through this provider.
