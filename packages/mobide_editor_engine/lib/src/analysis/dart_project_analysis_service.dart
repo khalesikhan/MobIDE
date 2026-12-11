@@ -73,7 +73,7 @@ class DartProjectAnalysisService {
     final diagnostics = <EditorDiagnostic>[];
 
     final dartFiles = _contextManager.snapshot.files
-        .where((file) => file.extension == '.dart')
+        .where((file) => file.extension == 'dart')
         .toList()
       ..sort((a, b) => a.path.compareTo(b.path));
 
