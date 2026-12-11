@@ -202,6 +202,114 @@ void broken() {
       }
     });
 
+    test('reanalyzes importing files when an imported file changes', () async {
+      final snapshot = await createAnalysisSnapshot({
+        'lib/main.dart': '''
+import 'helper.dart';
+
+void main() {
+  Helper().value();
+}
+''',
+        'lib/helper.dart': '''
+class Helper {
+  String value() => 'ok';
+}
+''',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final initialDiagnostics = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        expect(
+          initialDiagnostics.where(
+            (item) => item.severity == DiagnosticSeverity.error,
+          ),
+          isEmpty,
+        );
+
+        final updatedSnapshot = await createAnalysisSnapshot({
+          'lib/main.dart': '''
+import 'helper.dart';
+
+void main() {
+  Helper().value();
+}
+''',
+          'lib/helper.dart': '''
+class Helper {}
+''',
+        });
+
+        final affectedPaths = await service.updateWorkspace(updatedSnapshot);
+
+        expect(affectedPaths, contains('lib/helper.dart'));
+        expect(affectedPaths, contains('lib/main.dart'));
+
+        final updatedDiagnostics = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        expect(
+          updatedDiagnostics.any(
+            (item) =>
+                item.severity == DiagnosticSeverity.error &&
+                item.message.contains('value'),
+          ),
+          isTrue,
+          reason: 'The importing file must be reanalyzed after its dependency changes.',
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
+    test('reuses cached diagnostics when file content is unchanged', () async {
+      final snapshot = await createAnalysisSnapshot({
+        'lib/main.dart': 'void main() {}',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final firstResult = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        final secondResult = await service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        expect(secondResult, same(firstResult));
+      } finally {
+        await manager.dispose();
+      }
+    });
+
     test('rejects files that are not Dart files', () async {
       final snapshot = await createAnalysisSnapshot({
         'lib/main.dart': 'void main() {}',

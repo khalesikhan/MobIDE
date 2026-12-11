@@ -7,11 +7,13 @@ import 'dart_analysis_context_manager.dart';
 
 /// Performs project-aware semantic analysis of Dart workspace files.
 class DartProjectAnalysisService {
-  const DartProjectAnalysisService({
+  DartProjectAnalysisService({
     required DartAnalysisContextManager contextManager,
   }) : _contextManager = contextManager;
 
   final DartAnalysisContextManager _contextManager;
+
+  final Map<String, _AnalysisCacheEntry> _cache = {};
 
   /// Analyzes one Dart file and returns its syntax and semantic diagnostics.
   Future<List<EditorDiagnostic>> analyzeFile(
@@ -26,6 +28,19 @@ class DartProjectAnalysisService {
     }
 
     final context = _contextManager.contextFor(absolutePath);
+
+    final relativePath = p.relative(
+      absolutePath,
+      from: _contextManager.configuration.workspaceRoot,
+    );
+
+    final currentSource = _contextManager.snapshot.readFile(relativePath);
+    final cachedEntry = _cache[relativePath];
+
+    if (cachedEntry != null && cachedEntry.source == currentSource) {
+      return cachedEntry.diagnostics;
+    }
+
     final result = await context.currentSession.getResolvedUnit(
       absolutePath,
     );
@@ -36,14 +51,9 @@ class DartProjectAnalysisService {
       );
     }
 
-    final relativePath = p.relative(
-      absolutePath,
-      from: _contextManager.configuration.workspaceRoot,
-    );
-
     final sourceLength = result.content.length;
 
-    return List<EditorDiagnostic>.unmodifiable(
+    final diagnostics = List<EditorDiagnostic>.unmodifiable(
       result.errors.map((error) {
         final startOffset = error.offset
             .clamp(0, sourceLength)
@@ -63,6 +73,32 @@ class DartProjectAnalysisService {
         );
       }),
     );
+
+    _cache[relativePath] = _AnalysisCacheEntry(
+      source: currentSource,
+      diagnostics: diagnostics,
+    );
+
+    return diagnostics;
+  }
+
+  /// Updates the workspace snapshot and invalidates affected cached results.
+  ///
+  /// Returns the workspace-relative Dart paths that need reanalysis.
+  Future<Set<String>> updateWorkspace(
+    WorkspaceSnapshot snapshot,
+  ) async {
+    final affectedPaths = await _contextManager.updateSnapshot(snapshot);
+
+    final currentPaths = snapshot.contents.keys.toSet();
+
+    _cache.removeWhere((path, _) => !currentPaths.contains(path));
+
+    for (final path in affectedPaths) {
+      _cache.remove(path);
+    }
+
+    return affectedPaths;
   }
 
   /// Analyzes every Dart file in the captured workspace snapshot.
@@ -102,4 +138,16 @@ class DartProjectAnalysisService {
         return DiagnosticSeverity.info;
     }
   }
+
+}
+
+/// Immutable cached analysis result for one workspace file.
+class _AnalysisCacheEntry {
+  _AnalysisCacheEntry({
+    required this.source,
+    required List<EditorDiagnostic> diagnostics,
+  }) : diagnostics = List<EditorDiagnostic>.unmodifiable(diagnostics);
+
+  final String source;
+  final List<EditorDiagnostic> diagnostics;
 }
