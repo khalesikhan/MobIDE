@@ -315,6 +315,77 @@ void main() {
       }
     });
 
+    test('serializes analysis and workspace updates', () async {
+      final snapshot = await createAnalysisSnapshot({
+        'lib/main.dart': '''
+void main() {
+  missingFunction();
+}
+''',
+      });
+
+      final manager = DartAnalysisContextManager(
+        snapshot: snapshot,
+        configuration: AnalysisConfiguration(
+          workspaceRoot: snapshot.rootPath,
+          sdkPath: testSdkPath,
+        ),
+      );
+
+      try {
+        final service = DartProjectAnalysisService(
+          contextManager: manager,
+        );
+
+        final updatedSnapshot = await createAnalysisSnapshot({
+          'lib/main.dart': '''
+void main() {}
+''',
+        });
+
+        final initialAnalysis = service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        final workspaceUpdate = service.updateWorkspace(
+          updatedSnapshot,
+        );
+
+        final updatedAnalysis = service.analyzeFile(
+          '/mobide/project_analysis_test/lib/main.dart',
+        );
+
+        final initialDiagnostics = await initialAnalysis;
+        final affectedPaths = await workspaceUpdate;
+        final updatedDiagnostics = await updatedAnalysis;
+
+        expect(
+          initialDiagnostics.any(
+            (item) =>
+                item.severity == DiagnosticSeverity.error &&
+                item.message.contains('missingFunction'),
+          ),
+          isTrue,
+          reason: 'The first analysis must use the initial workspace.',
+        );
+
+        expect(
+          affectedPaths,
+          contains('lib/main.dart'),
+        );
+
+        expect(
+          updatedDiagnostics.where(
+            (item) => item.severity == DiagnosticSeverity.error,
+          ),
+          isEmpty,
+          reason: 'The final analysis must use the updated workspace.',
+        );
+      } finally {
+        await manager.dispose();
+      }
+    });
+
     test('rejects files that are not Dart files', () async {
       final snapshot = await createAnalysisSnapshot({
         'lib/main.dart': 'void main() {}',
