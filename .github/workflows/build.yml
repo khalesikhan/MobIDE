@@ -157,6 +157,107 @@ jobs:
             fi
           done
 
+      - name: Inventory minimal Dart and Flutter analysis resources
+        run: |
+          set -euo pipefail
+
+          DART_SDK="$FLUTTER_ROOT/bin/cache/dart-sdk"
+          FLUTTER_ROOT_DIR="$FLUTTER_ROOT"
+
+          echo "===== SDK versions ====="
+          dart --version
+          flutter --version
+
+          echo "===== Essential Dart SDK metadata ====="
+          for file in \
+            "$DART_SDK/version" \
+            "$DART_SDK/lib/_internal/allowed_experiments.json" \
+            "$DART_SDK/lib/_internal/sdk_library_metadata/lib/libraries.dart" \
+            "$DART_SDK/lib/_internal/libraries.dart"
+          do
+            if [ -f "$file" ]; then
+              stat -c '%s bytes  %n' "$file"
+            else
+              echo "NOT FOUND: $file"
+            fi
+          done
+
+          echo "===== Dart SDK library maps ====="
+          find "$DART_SDK/lib" -type f \
+            \( -name libraries.dart -o -name allowed_experiments.json \) \
+            -print
+
+          echo "===== Dart SDK source files by extension ====="
+          python3 - "$DART_SDK/lib" <<'PYTHON'
+          import os
+          import sys
+
+          root = sys.argv[1]
+          totals = {}
+          counts = {}
+          largest = []
+
+          for base, _, files in os.walk(root):
+              for name in files:
+                  path = os.path.join(base, name)
+                  ext = os.path.splitext(name)[1] or "[no extension]"
+                  try:
+                      size = os.path.getsize(path)
+                  except OSError:
+                      continue
+                  totals[ext] = totals.get(ext, 0) + size
+                  counts[ext] = counts.get(ext, 0) + 1
+                  largest.append((size, path))
+
+          for ext in sorted(totals):
+              print(f"{ext}: {counts[ext]} files, {totals[ext]} bytes")
+
+          print("===== Largest 40 Dart SDK files =====")
+          for size, path in sorted(largest, reverse=True)[:40]:
+              print(f"{size} bytes  {path}")
+          PYTHON
+
+          echo "===== Dart SDK internal directory sizes ====="
+          du -h -d 2 "$DART_SDK/lib/_internal" 2>/dev/null | sort -h
+
+          echo "===== Dart platform summaries ====="
+          find "$DART_SDK" -type f \
+            \( -name "*.dill" -o -name "*summary*" \) \
+            -printf '%s bytes  %p\n' | sort -n
+
+          echo "===== Flutter embedder YAML discovery ====="
+          find "$FLUTTER_ROOT_DIR/bin/cache" \
+            -type f \( -name "_embedder.yaml" -o -name "*embedder*.yaml" \) \
+            -print
+
+          echo "===== Sky engine resource locations ====="
+          find "$FLUTTER_ROOT_DIR/bin/cache" \
+            -maxdepth 5 -type d -name sky_engine -print
+
+          while IFS= read -r embedder; do
+            echo "----- Embedder: $embedder -----"
+            stat -c '%s bytes' "$embedder"
+            cat "$embedder"
+          done < <(
+            find "$FLUTTER_ROOT_DIR/bin/cache" \
+              -type f \( -name "_embedder.yaml" -o -name "*embedder*.yaml" \)
+          )
+
+          echo "===== Sky engine sizes ====="
+          find "$FLUTTER_ROOT_DIR/bin/cache" \
+            -maxdepth 5 -type d -name sky_engine \
+            -exec du -sh {} \;
+
+          echo "===== Flutter framework source sizes ====="
+          du -sh "$FLUTTER_ROOT_DIR/packages/flutter/lib"
+          find "$FLUTTER_ROOT_DIR/packages/flutter" \
+            -maxdepth 2 -type f -name pubspec.yaml \
+            -printf '%s bytes  %p\n'
+
+          echo "===== Candidate resource totals ====="
+          du -sh "$DART_SDK/lib"
+          du -sh "$DART_SDK/lib/_internal"
+          du -sh "$FLUTTER_ROOT_DIR/packages/flutter/lib"
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
