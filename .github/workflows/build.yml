@@ -95,6 +95,12 @@ jobs:
             fi
           done
 
+          echo "===== Dart SDK lib directory breakdown ====="
+          du -h -d 2 "$DART_SDK/lib" | sort -h
+
+          echo "===== Dart SDK lib top-level files ====="
+          find "$DART_SDK/lib" -maxdepth 1 -type f -printf "%s bytes  %f\n" | sort -n
+
           echo "===== Dart SDK internal resources ====="
           if [ -d "$DART_SDK/lib/_internal" ]; then
             du -sh "$DART_SDK/lib/_internal"
