@@ -38,6 +38,15 @@ jobs:
           grep -R -n -E 'sdkPath|sdkRoot|sdkSummary|libraries[.]json|vm_platform|DART_SDK' \
             "$ANALYZER_DIR/lib" \
             --include='*.dart' | sed -n '1,250p' || true
+
+          echo "===== Analysis context SDK configuration ====="
+          sed -n '220,270p' "$ANALYZER_DIR/lib/src/dart/analysis/context_builder.dart"
+
+          echo "===== SDK summary builder API ====="
+          sed -n '1,180p' "$ANALYZER_DIR/lib/dart/sdk/build_sdk_summary.dart"
+
+          echo "===== AnalysisContextCollection public API ====="
+          sed -n '1,65p' "$ANALYZER_DIR/lib/dart/analysis/analysis_context_collection.dart"
       - name: Show resolved Analyzer version
         working-directory: packages/mobide_editor_engine
         run: |
