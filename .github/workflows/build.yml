@@ -72,6 +72,45 @@ jobs:
           flutter --version
           dart --version
 
+      - name: Diagnose Dart and Flutter SDK sizes
+        run: |
+          set -euo pipefail
+
+          DART_SDK="$FLUTTER_ROOT/bin/cache/dart-sdk"
+          FLUTTER_FRAMEWORK="$FLUTTER_ROOT/packages/flutter"
+
+          echo "===== SDK locations ====="
+          echo "Flutter root: $FLUTTER_ROOT"
+          echo "Dart SDK: $DART_SDK"
+
+          echo "===== Total sizes ====="
+          du -sh "$DART_SDK"
+          du -sh "$FLUTTER_FRAMEWORK"
+
+          echo "===== Dart SDK directories ====="
+          for item in bin lib include
+          do
+            if [ -e "$DART_SDK/$item" ]; then
+              du -sh "$DART_SDK/$item"
+            fi
+          done
+
+          echo "===== Dart SDK internal resources ====="
+          if [ -d "$DART_SDK/lib/_internal" ]; then
+            du -sh "$DART_SDK/lib/_internal"
+          fi
+
+          echo "===== Dart platform and summary files ====="
+          find "$DART_SDK" -type f \( -name "*.dill" -o -name "*summary*" \) -printf "%s bytes  %p\n" | sort -n
+
+          echo "===== Flutter framework source sizes ====="
+          for item in lib test
+          do
+            if [ -e "$FLUTTER_FRAMEWORK/$item" ]; then
+              du -sh "$FLUTTER_FRAMEWORK/$item"
+            fi
+          done
+
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
