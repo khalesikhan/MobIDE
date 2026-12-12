@@ -22,6 +22,22 @@ jobs:
       - name: Get engine dependencies
         working-directory: packages/mobide_editor_engine
         run: dart pub get
+
+      - name: Inspect Analyzer SDK resource requirements
+        working-directory: packages/mobide_editor_engine
+        run: |
+          PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
+          ANALYZER_DIR="$PUB_CACHE_DIR/hosted/pub.dev/analyzer-7.7.1"
+
+          if [ ! -d "$ANALYZER_DIR" ]; then
+            echo "Analyzer source directory not found: $ANALYZER_DIR"
+            exit 1
+          fi
+
+          echo "===== Analyzer SDK-related source references ====="
+          grep -R -n -E 'sdkPath|sdkRoot|sdkSummary|libraries[.]json|vm_platform|DART_SDK' \
+            "$ANALYZER_DIR/lib" \
+            --include='*.dart' | sed -n '1,250p' || true
       - name: Show resolved Analyzer version
         working-directory: packages/mobide_editor_engine
         run: |
