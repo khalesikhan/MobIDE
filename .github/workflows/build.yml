@@ -47,6 +47,15 @@ jobs:
 
           echo "===== AnalysisContextCollection public API ====="
           sed -n '1,65p' "$ANALYZER_DIR/lib/dart/analysis/analysis_context_collection.dart"
+
+          echo "===== Internal AnalysisContextCollection implementation ====="
+          sed -n '1,190p' "$ANALYZER_DIR/lib/src/dart/analysis/analysis_context_collection.dart"
+
+          echo "===== ContextBuilder SDK configuration ====="
+          sed -n '55,145p' "$ANALYZER_DIR/lib/src/dart/analysis/context_builder.dart"
+
+          echo "===== FolderBasedDartSdk implementation locations ====="
+          grep -R -n -E 'class FolderBasedDartSdk|libraries\.json|class SummaryBasedDartSdk' "$ANALYZER_DIR/lib/src/dart/sdk" --include='*.dart' || true
       - name: Show resolved Analyzer version
         working-directory: packages/mobide_editor_engine
         run: |
