@@ -329,6 +329,10 @@ jobs:
 
           dart run flutter_launcher_icons
 
+      - name: Resolve temporary app dependencies
+        working-directory: tmp_app
+        run: flutter pub get
+
       - name: Validate Dart and Flutter Analyzer resources
         shell: bash
         run: |
