@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
 String readFile(String path) => File(path).readAsStringSync();
@@ -10,7 +11,7 @@ String readFile(String path) => File(path).readAsStringSync();
 String canonicalPath(String path) {
   final absolute = p.normalize(p.absolute(path));
   try {
-    return p.normalize(FileSystemEntity.resolveSymbolicLinksSync(absolute));
+    return p.normalize(File(absolute).resolveSymbolicLinksSync());
   } on FileSystemException {
     return absolute;
   }
