@@ -258,6 +258,7 @@ jobs:
           du -sh "$DART_SDK/lib"
           du -sh "$DART_SDK/lib/_internal"
           du -sh "$FLUTTER_ROOT_DIR/packages/flutter/lib"
+
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
@@ -327,6 +328,38 @@ jobs:
           ICON
 
           dart run flutter_launcher_icons
+
+      - name: Validate Dart and Flutter Analyzer resources
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          FLUTTER_ROOT_DIR="$(dirname "$(dirname "$(readlink -f "$(command -v flutter)")")")"
+          ENGINE_ROOT="$GITHUB_WORKSPACE/packages/mobide_editor_engine"
+          APP_ROOT="$GITHUB_WORKSPACE/tmp_app"
+          DART_SDK="$FLUTTER_ROOT_DIR/bin/cache/dart-sdk"
+
+          cd "$ENGINE_ROOT"
+
+          echo "===== Resolve Engine tool dependencies ====="
+          dart pub get
+
+          echo "===== Static analysis of validation tools ====="
+          dart analyze tool/inventory_analysis_sources.dart tool/validate_analyzer_runtime.dart
+
+          echo "===== AST inventory of Dart and Flutter sources ====="
+          dart run tool/inventory_analysis_sources.dart \
+            "$DART_SDK" \
+            "$FLUTTER_ROOT_DIR/bin/cache/pkg/sky_engine/lib" \
+            "$FLUTTER_ROOT_DIR/packages/flutter/lib" \
+            "$APP_ROOT/.dart_tool/package_config.json"
+
+          echo "===== Real Analyzer runtime validation ====="
+          dart run tool/validate_analyzer_runtime.dart \
+            "$DART_SDK" \
+            "$ENGINE_ROOT" \
+            "$APP_ROOT"
+
 
       - name: Generate localizations
         working-directory: tmp_app
