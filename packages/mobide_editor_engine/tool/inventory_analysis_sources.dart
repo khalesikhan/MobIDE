@@ -134,6 +134,14 @@ Map<String, String> readEmbedderMap(String sky) {
   return result;
 }
 
+Uri resolvePackageUri(Uri rootUri, String packageUriText) {
+  final packageBaseUri = rootUri.path.endsWith('/')
+      ? rootUri
+      : rootUri.replace(path: '${rootUri.path}/');
+
+  return packageBaseUri.resolve(packageUriText);
+}
+
 Map<String, String> readPackageRoots(String configPath) {
   final configFile = File(configPath);
 
@@ -163,7 +171,7 @@ Map<String, String> readPackageRoots(String configPath) {
     }
 
     final rootUri = configUri.resolve(rootUriText);
-    final packageUri = rootUri.resolve(packageUriText);
+    final packageUri = resolvePackageUri(rootUri, packageUriText);
 
     if (packageUri.scheme != 'file') {
       continue;
@@ -191,10 +199,10 @@ Map<String, String> readPackageRoots(String configPath) {
     final resolvedRoot = rootUriText is String
         ? configUri.resolve(rootUriText)
         : null;
-    final resolvedPackage =
-        resolvedRoot != null && packageUriText is String
-            ? resolvedRoot.resolve(packageUriText)
-            : null;
+    final resolvedPackage = resolvedRoot != null &&
+            packageUriText is String
+        ? resolvePackageUri(resolvedRoot, packageUriText)
+        : null;
     final packagePath = resolvedPackage?.scheme == 'file'
         ? canonicalPath(resolvedPackage!.toFilePath())
         : null;
