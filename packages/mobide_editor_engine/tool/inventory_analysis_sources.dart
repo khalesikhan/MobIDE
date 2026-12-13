@@ -177,9 +177,39 @@ Map<String, String> readPackageRoots(String configPath) {
   }
 
   if (!result.containsKey('flutter')) {
-    throw StateError(
-      'package_config.json does not contain a resolvable flutter package.',
-    );
+    Map? flutterEntry;
+
+    for (final item in decoded['packages'] as List) {
+      if (item is Map && item['name'] == 'flutter') {
+        flutterEntry = item;
+        break;
+      }
+    }
+
+    final rootUriText = flutterEntry?['rootUri'];
+    final packageUriText = flutterEntry?['packageUri'] ?? 'lib/';
+    final resolvedRoot = rootUriText is String
+        ? configUri.resolve(rootUriText)
+        : null;
+    final resolvedPackage =
+        resolvedRoot != null && packageUriText is String
+            ? resolvedRoot.resolve(packageUriText)
+            : null;
+    final packagePath = resolvedPackage?.scheme == 'file'
+        ? canonicalPath(resolvedPackage!.toFilePath())
+        : null;
+
+    throw StateError([
+      'Flutter package could not be resolved from package_config.json.',
+      'Config: ${configFile.absolute.path}',
+      'Flutter entry found: ${flutterEntry != null}',
+      'rootUri: $rootUriText',
+      'packageUri: $packageUriText',
+      'resolved root: $resolvedRoot',
+      'resolved package: $resolvedPackage',
+      'package directory: $packagePath',
+      'package directory exists: ${packagePath != null && Directory(packagePath).existsSync()}',
+    ].join('\n'));
   }
 
   return result;
