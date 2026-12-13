@@ -351,6 +351,79 @@ jobs:
           echo "===== Static analysis of validation tools ====="
           dart analyze tool/inventory_analysis_sources.dart tool/validate_analyzer_runtime.dart
 
+          echo "===== Inspect actual Dart SDK library metadata ====="
+          SDK_LIBRARY_MAP="$DART_SDK/lib/_internal/sdk_library_metadata/lib/libraries.dart"
+
+          echo "SDK library map: $SDK_LIBRARY_MAP"
+          test -f "$SDK_LIBRARY_MAP"
+          echo "----- Source excerpt -----"
+          sed -n '1,180p' "$SDK_LIBRARY_MAP"
+          echo "----- Relevant declarations -----"
+          grep -nE 'dart:|LibraryInfo|Map<|MapEntry|libraries' "$SDK_LIBRARY_MAP" | head -100
+
+          echo "===== Inspect SDK library metadata AST ====="
+          INSPECT_SCRIPT="$ENGINE_ROOT/tool/_inspect_sdk_library_map.dart"
+          trap 'rm -f "$INSPECT_SCRIPT"' EXIT
+
+          cat > "$INSPECT_SCRIPT" <<'DART'
+          import 'dart:io';
+
+          import 'package:analyzer/dart/analysis/utilities.dart';
+          import 'package:analyzer/dart/ast/ast.dart';
+          import 'package:analyzer/dart/ast/visitor.dart';
+
+          class EntryInspector extends RecursiveAstVisitor<void> {
+            var shown = 0;
+
+            @override
+            void visitMapLiteralEntry(MapLiteralEntry node) {
+              final source = node.toSource();
+
+              if (shown < 25 || source.contains('dart:')) {
+                stdout.writeln('ENTRY ${shown + 1}');
+                stdout.writeln('KEY TYPE: ${node.key.runtimeType}');
+                stdout.writeln('VALUE TYPE: ${node.value.runtimeType}');
+                stdout.writeln('SOURCE: $source');
+                stdout.writeln('---');
+                shown++;
+              }
+
+              super.visitMapLiteralEntry(node);
+            }
+          }
+
+          void main(List<String> args) {
+            if (args.length != 1) {
+              stderr.writeln('Expected SDK library metadata path.');
+              exitCode = 2;
+              return;
+            }
+
+            final file = File(args.single);
+            if (!file.existsSync()) {
+              stderr.writeln('SDK metadata file does not exist: ${file.path}');
+              exitCode = 2;
+              return;
+            }
+
+            final parsed = parseString(
+              content: file.readAsStringSync(),
+              path: file.path,
+            );
+
+            stdout.writeln('PARSE ERRORS: ${parsed.errors.length}');
+            for (final error in parsed.errors) {
+              stdout.writeln(error);
+            }
+
+            final inspector = EntryInspector();
+            parsed.unit.accept(inspector);
+            stdout.writeln('INSPECTED ENTRIES: ${inspector.shown}');
+          }
+          DART
+
+          dart run tool/_inspect_sdk_library_map.dart "$SDK_LIBRARY_MAP"
+
           echo "===== AST inventory of Dart and Flutter sources ====="
           dart run tool/inventory_analysis_sources.dart \
             "$DART_SDK" \
