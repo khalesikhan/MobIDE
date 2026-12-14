@@ -38,8 +38,8 @@ class ProblemsPanelDock extends StatelessWidget {
     if (!available.isFinite || available <= 0) return 0;
 
     final minimumEditor = math.min(
-      vertical ? 120.0 : 180.0,
-      available * 0.35,
+      available,
+      math.max(vertical ? 120.0 : 180.0, available * 0.35),
     );
     final maximumPanel = math.max(0.0, available - minimumEditor);
     final minimumPanel = math.min(150.0, maximumPanel);
