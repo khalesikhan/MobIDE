@@ -29,6 +29,8 @@ class _EditorPageState extends State<EditorPage> {
   final FocusNode _editorFocusNode = FocusNode();
 
   bool _showSearchPanel = false;
+  bool _showProblemsPanel = false;
+  List<EditorDiagnostic> _diagnostics = const [];
 
   @override
   void initState() {
@@ -57,6 +59,9 @@ class _EditorPageState extends State<EditorPage> {
         _diagnosticsController.diagnostics.listen((diagnostics) {
       if (!mounted) return;
       _adapter.updateDiagnostics(diagnostics);
+      setState(() {
+        _diagnostics = List<EditorDiagnostic>.unmodifiable(diagnostics);
+      });
     });
   }
 
@@ -82,6 +87,24 @@ class _EditorPageState extends State<EditorPage> {
     setState(() {
       _showSearchPanel = !_showSearchPanel;
     });
+  }
+
+  void _toggleProblemsPanel() {
+    setState(() {
+      _showProblemsPanel = !_showProblemsPanel;
+    });
+  }
+
+  void _selectDiagnostic(EditorDiagnostic diagnostic) {
+    final text = _textController.text;
+    final start = diagnostic.startOffset.clamp(0, text.length).toInt();
+    final end = diagnostic.endOffset.clamp(start, text.length).toInt();
+
+    _textController.selection = TextSelection(
+      baseOffset: start,
+      extentOffset: end,
+    );
+    _editorFocusNode.requestFocus();
   }
 
   void _findNext() {
@@ -254,6 +277,19 @@ class _EditorPageState extends State<EditorPage> {
             icon: const Icon(Icons.search_rounded),
           ),
           IconButton(
+            tooltip: 'Problems',
+            onPressed: _toggleProblemsPanel,
+            icon: Badge(
+              isLabelVisible: _diagnostics.isNotEmpty,
+              label: Text('${_diagnostics.length}'),
+              child: Icon(
+                _showProblemsPanel
+                    ? Icons.warning_amber_rounded
+                    : Icons.warning_amber_outlined,
+              ),
+            ),
+          ),
+          IconButton(
             tooltip: 'Comment / Uncomment lines',
             onPressed: _toggleComment,
             icon: const Icon(Icons.comment_outlined),
@@ -322,6 +358,15 @@ class _EditorPageState extends State<EditorPage> {
                     ),
                   ),
                 ),
+                if (_showProblemsPanel)
+                  SizedBox(
+                    height: 230,
+                    child: ProblemsPanel(
+                      diagnostics: _diagnostics,
+                      source: _textController.text,
+                      onDiagnosticSelected: _selectDiagnostic,
+                    ),
+                  ),
               ],
             ),
           ),
