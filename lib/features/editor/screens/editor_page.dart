@@ -30,6 +30,10 @@ class _EditorPageState extends State<EditorPage> {
 
   bool _showSearchPanel = false;
   bool _showProblemsPanel = false;
+  ProblemsPanelPosition _problemsPanelPosition =
+      ProblemsPanelPosition.bottom;
+  double _problemsPanelHeight = 230;
+  double _problemsPanelWidth = 300;
   List<EditorDiagnostic> _diagnostics = const [];
 
   @override
@@ -328,45 +332,91 @@ class _EditorPageState extends State<EditorPage> {
               children: [
                 if (_showSearchPanel) _buildSearchPanel(),
                 Expanded(
-                  child: TextField(
-                    controller: _textController,
-                    focusNode: _editorFocusNode,
-                    autofocus: true,
-                    expands: true,
-                    minLines: null,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textInputAction: TextInputAction.newline,
-                    textAlignVertical: TextAlignVertical.top,
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    showCursor: true,
-                    cursorColor: _accentColor,
-                    style: const TextStyle(
-                      fontFamily: 'monospace',
-                      fontSize: 14,
-                      height: 1.6,
-                      color: _textColor,
-                    ),
-                    decoration: const InputDecoration(
-                      filled: true,
-                      fillColor: _editorColor,
-                      contentPadding: EdgeInsets.all(16),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                    ),
-                  ),
+                  child: _showProblemsPanel
+                      ? ProblemsPanelDock(
+                          position: _problemsPanelPosition,
+                          height: _problemsPanelHeight,
+                          width: _problemsPanelWidth,
+                          onPositionChanged: (position) {
+                            setState(() {
+                              _problemsPanelPosition = position;
+                            });
+                          },
+                          onHeightChanged: (height) {
+                            setState(() {
+                              _problemsPanelHeight = height;
+                            });
+                          },
+                          onWidthChanged: (width) {
+                            setState(() {
+                              _problemsPanelWidth = width;
+                            });
+                          },
+                          editor: TextField(
+                            controller: _textController,
+                            focusNode: _editorFocusNode,
+                            autofocus: true,
+                            expands: true,
+                            minLines: null,
+                            maxLines: null,
+                            keyboardType: TextInputType.multiline,
+                            textInputAction: TextInputAction.newline,
+                            textAlignVertical: TextAlignVertical.top,
+                            autocorrect: false,
+                            enableSuggestions: false,
+                            showCursor: true,
+                            cursorColor: _accentColor,
+                            style: const TextStyle(
+                              fontFamily: 'monospace',
+                              fontSize: 14,
+                              height: 1.6,
+                              color: _textColor,
+                            ),
+                            decoration: const InputDecoration(
+                              filled: true,
+                              fillColor: _editorColor,
+                              contentPadding: EdgeInsets.all(16),
+                              border: InputBorder.none,
+                              enabledBorder: InputBorder.none,
+                              focusedBorder: InputBorder.none,
+                            ),
+                          ),
+                          panel: ProblemsPanel(
+                            diagnostics: _diagnostics,
+                            source: _textController.text,
+                            onDiagnosticSelected: _selectDiagnostic,
+                          ),
+                        )
+                      : TextField(
+                          controller: _textController,
+                          focusNode: _editorFocusNode,
+                          autofocus: true,
+                          expands: true,
+                          minLines: null,
+                          maxLines: null,
+                          keyboardType: TextInputType.multiline,
+                          textInputAction: TextInputAction.newline,
+                          textAlignVertical: TextAlignVertical.top,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          showCursor: true,
+                          cursorColor: _accentColor,
+                          style: const TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 14,
+                            height: 1.6,
+                            color: _textColor,
+                          ),
+                          decoration: const InputDecoration(
+                            filled: true,
+                            fillColor: _editorColor,
+                            contentPadding: EdgeInsets.all(16),
+                            border: InputBorder.none,
+                            enabledBorder: InputBorder.none,
+                            focusedBorder: InputBorder.none,
+                          ),
+                        ),
                 ),
-                if (_showProblemsPanel)
-                  SizedBox(
-                    height: 230,
-                    child: ProblemsPanel(
-                      diagnostics: _diagnostics,
-                      source: _textController.text,
-                      onDiagnosticSelected: _selectDiagnostic,
-                    ),
-                  ),
               ],
             ),
           ),
