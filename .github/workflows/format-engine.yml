@@ -1,0 +1,44 @@
+name: Format Editor Engine
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout development branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: true
+
+      - name: Setup Flutter and Dart
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+          channel: stable
+          cache: true
+
+      - name: Format engine
+        working-directory: packages/mobide_editor_engine
+        run: dart format lib test
+
+      - name: Verify formatting changes
+        run: git diff --check
+
+      - name: Commit formatting corrections
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/mobide_editor_engine/lib packages/mobide_editor_engine/test
+          if git diff --cached --quiet; then
+            echo "No formatting changes required."
+            exit 0
+          fi
+          git commit -m "Apply Dart formatting to editor engine"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

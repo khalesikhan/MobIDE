@@ -314,4 +314,3 @@ class _LegacyWorkspaceFileSystem implements WorkspaceFileSystem {
     return _delegate.deleteFile(relativePath);
   }
 }
-\n
