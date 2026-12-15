@@ -9,26 +9,119 @@ class DartSyntaxAnalyzer {
       RegExp(r'[$\p{ID_Continue}]', unicode: true);
 
   static const Set<String> _keywords = {
-    'abstract', 'as', 'assert', 'async', 'await', 'break',
-    'base', 'case', 'catch', 'class', 'const', 'continue', 'covariant',
-    'default', 'deferred', 'do', 'dynamic', 'else', 'enum',
-    'export', 'extends', 'extension', 'external', 'factory',
-    'false', 'final', 'finally', 'for', 'get', 'hide',
-    'if', 'implements', 'import', 'in', 'interface', 'is',
-    'late', 'library', 'mixin', 'new', 'null', 'of', 'on',
-    'operator', 'part', 'required', 'rethrow', 'return',
-    'sealed', 'set', 'show', 'static', 'super', 'switch',
-    'sync', 'this', 'throw', 'true', 'try', 'typedef',
-    'var', 'void', 'while', 'with', 'yield',
+    'abstract',
+    'as',
+    'assert',
+    'async',
+    'await',
+    'break',
+    'base',
+    'case',
+    'catch',
+    'class',
+    'const',
+    'continue',
+    'covariant',
+    'default',
+    'deferred',
+    'do',
+    'dynamic',
+    'else',
+    'enum',
+    'export',
+    'extends',
+    'extension',
+    'external',
+    'factory',
+    'false',
+    'final',
+    'finally',
+    'for',
+    'get',
+    'hide',
+    'if',
+    'implements',
+    'import',
+    'in',
+    'interface',
+    'is',
+    'late',
+    'library',
+    'mixin',
+    'new',
+    'null',
+    'of',
+    'on',
+    'operator',
+    'part',
+    'required',
+    'rethrow',
+    'return',
+    'sealed',
+    'set',
+    'show',
+    'static',
+    'super',
+    'switch',
+    'sync',
+    'this',
+    'throw',
+    'true',
+    'try',
+    'typedef',
+    'var',
+    'void',
+    'while',
+    'with',
+    'yield',
   };
 
   static const List<String> _operators = [
-    '>>>=', '>>>', '~/=', '??=', '<<=', '>>=', '...', '?..',
-    '==', '!=', '<=', '>=', '&&', '||', '++', '--',
-    '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=',
-    '<<', '>>', '~/', '??', '?.', '=>', '..', '+', '-',
-    '*', '/', '%', '=', '<', '>', '!', '~', '&',
-    '|', '^', '?',
+    '>>>=',
+    '>>>',
+    '~/=',
+    '??=',
+    '<<=',
+    '>>=',
+    '...',
+    '?..',
+    '==',
+    '!=',
+    '<=',
+    '>=',
+    '&&',
+    '||',
+    '++',
+    '--',
+    '+=',
+    '-=',
+    '*=',
+    '/=',
+    '%=',
+    '&=',
+    '|=',
+    '^=',
+    '<<',
+    '>>',
+    '~/',
+    '??',
+    '?.',
+    '=>',
+    '..',
+    '+',
+    '-',
+    '*',
+    '/',
+    '%',
+    '=',
+    '<',
+    '>',
+    '!',
+    '~',
+    '&',
+    '|',
+    '^',
+    '?',
   ];
 
   List<SyntaxToken> analyze(String source) {
@@ -51,8 +144,7 @@ class DartSyntaxAnalyzer {
 
       if (_isWhitespace(unit)) {
         i++;
-        while (i < source.length &&
-            _isWhitespace(source.codeUnitAt(i))) {
+        while (i < source.length && _isWhitespace(source.codeUnitAt(i))) {
           i++;
         }
         add(start, i, SyntaxTokenType.whitespace);
@@ -132,8 +224,7 @@ class DartSyntaxAnalyzer {
         continue;
       }
 
-      final identifierStart =
-          _identifierStartPattern.matchAsPrefix(source, i);
+      final identifierStart = _identifierStartPattern.matchAsPrefix(source, i);
 
       if (identifierStart != null) {
         i = identifierStart.end;
@@ -183,8 +274,7 @@ class DartSyntaxAnalyzer {
       }
 
       final firstUnit = source.codeUnitAt(i);
-      final isHighSurrogate =
-          firstUnit >= 0xD800 && firstUnit <= 0xDBFF;
+      final isHighSurrogate = firstUnit >= 0xD800 && firstUnit <= 0xDBFF;
       final hasLowSurrogate = i + 1 < source.length &&
           source.codeUnitAt(i + 1) >= 0xDC00 &&
           source.codeUnitAt(i + 1) <= 0xDFFF;
@@ -217,16 +307,14 @@ class DartSyntaxAnalyzer {
         'xX'.codeUnits.contains(source.codeUnitAt(i + 1))) {
       i += 2;
       while (i < source.length &&
-          (_isHexDigit(source.codeUnitAt(i)) ||
-              source.codeUnitAt(i) == 95)) {
+          (_isHexDigit(source.codeUnitAt(i)) || source.codeUnitAt(i) == 95)) {
         i++;
       }
       return i;
     }
 
     while (i < source.length &&
-        (_isDigit(source.codeUnitAt(i)) ||
-            source.codeUnitAt(i) == 95)) {
+        (_isDigit(source.codeUnitAt(i)) || source.codeUnitAt(i) == 95)) {
       i++;
     }
 
@@ -235,14 +323,12 @@ class DartSyntaxAnalyzer {
         _isDigit(source.codeUnitAt(i + 1))) {
       i++;
       while (i < source.length &&
-          (_isDigit(source.codeUnitAt(i)) ||
-              source.codeUnitAt(i) == 95)) {
+          (_isDigit(source.codeUnitAt(i)) || source.codeUnitAt(i) == 95)) {
         i++;
       }
     }
 
-    if (i < source.length &&
-        'eE'.codeUnits.contains(source.codeUnitAt(i))) {
+    if (i < source.length && 'eE'.codeUnits.contains(source.codeUnitAt(i))) {
       var exponent = i + 1;
 
       if (exponent < source.length &&
@@ -269,15 +355,12 @@ class DartSyntaxAnalyzer {
   static bool _isWhitespace(int unit) =>
       unit == 32 || unit == 9 || unit == 10 || unit == 13;
 
-  static bool _isQuote(int unit) =>
-      unit == 34 || unit == 39;
+  static bool _isQuote(int unit) => unit == 34 || unit == 39;
 
-  static bool _isDigit(int unit) =>
-      unit >= 48 && unit <= 57;
+  static bool _isDigit(int unit) => unit >= 48 && unit <= 57;
 
   static bool _isHexDigit(int unit) =>
       _isDigit(unit) ||
       (unit >= 65 && unit <= 70) ||
       (unit >= 97 && unit <= 102);
-
 }

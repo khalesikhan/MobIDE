@@ -108,8 +108,8 @@ class WorkspaceSnapshot {
 
       for (final file in workspaceFiles) {
         final openDocument = openByPath[file.path];
-        contents[file.path] = openDocument?.text ??
-            await workspace.readFile(file.path);
+        contents[file.path] =
+            openDocument?.text ?? await workspace.readFile(file.path);
       }
     }
 
@@ -117,8 +117,7 @@ class WorkspaceSnapshot {
       contents[normalizeWorkspacePath(entry.key)] = entry.value.text;
     }
 
-    final validatedContents =
-        _normalizeAndValidateSnapshotContents(contents);
+    final validatedContents = _normalizeAndValidateSnapshotContents(contents);
 
     return WorkspaceSnapshot._(
       workspaceId: workspace.id,

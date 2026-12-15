@@ -55,8 +55,7 @@ class DartProjectAnalysisService {
   Future<List<EditorDiagnostic>> _analyzeFile(
     String absolutePath,
   ) async {
-    final affectedPaths =
-        await _contextManager.synchronizePendingChanges();
+    final affectedPaths = await _contextManager.synchronizePendingChanges();
 
     for (final path in affectedPaths) {
       _cache.remove(path);
@@ -69,8 +68,7 @@ class DartProjectAnalysisService {
       from: _contextManager.configuration.workspaceRoot,
     );
 
-    final currentSource =
-        _contextManager.snapshot.readFile(relativePath);
+    final currentSource = _contextManager.snapshot.readFile(relativePath);
     final cachedEntry = _cache[relativePath];
 
     if (cachedEntry != null && cachedEntry.source == currentSource) {
@@ -90,9 +88,7 @@ class DartProjectAnalysisService {
     final sourceLength = result.content.length;
 
     final diagnostics = result.errors.map((error) {
-      final startOffset = error.offset
-          .clamp(0, sourceLength)
-          .toInt();
+      final startOffset = error.offset.clamp(0, sourceLength).toInt();
 
       final endOffset = (error.offset + error.length)
           .clamp(startOffset, sourceLength)
@@ -126,8 +122,7 @@ class DartProjectAnalysisService {
   ) {
     return _runExclusive(() async {
       try {
-        final affectedPaths =
-            await _contextManager.updateSnapshot(snapshot);
+        final affectedPaths = await _contextManager.updateSnapshot(snapshot);
 
         final currentPaths = snapshot.contents.keys.toSet();
 

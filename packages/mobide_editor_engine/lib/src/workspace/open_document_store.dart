@@ -35,8 +35,7 @@ class OpenDocumentStore implements OpenDocumentReader {
   bool isOpen(String path) =>
       _documents.containsKey(normalizeWorkspacePath(path));
 
-  EditorDocument? get(String path) =>
-      _documents[normalizeWorkspacePath(path)];
+  EditorDocument? get(String path) => _documents[normalizeWorkspacePath(path)];
 
   void open(
     String path,
@@ -111,8 +110,7 @@ class OpenDocumentStore implements OpenDocumentReader {
       return null;
     }
 
-    if (document.text != _savedTexts[normalizedPath] &&
-        !discardChanges) {
+    if (document.text != _savedTexts[normalizedPath] && !discardChanges) {
       throw StateError(
         'Document has unsaved changes: $normalizedPath',
       );

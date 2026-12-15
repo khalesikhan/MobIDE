@@ -78,8 +78,7 @@ void main() {
       }
     });
 
-    test('delegates paths outside the workspace to physical storage',
-        () async {
+    test('delegates paths outside the workspace to physical storage', () async {
       final directory = await io.Directory.systemTemp.createTemp(
         'mobide-provider-',
       );
@@ -103,8 +102,7 @@ void main() {
       }
     });
 
-    test('exposes a virtual parent without physical siblings',
-        () async {
+    test('exposes a virtual parent without physical siblings', () async {
       final directory = await io.Directory.systemTemp.createTemp(
         'mobide-provider-',
       );
@@ -132,8 +130,7 @@ void main() {
           () => parent.getChild('outside.txt'),
           throwsArgumentError,
         );
-        final virtualOutsideFile =
-            parent.getChildAssumingFile('outside.txt');
+        final virtualOutsideFile = parent.getChildAssumingFile('outside.txt');
 
         expect(virtualOutsideFile.path, outsideFile.path);
         expect(virtualOutsideFile.exists, isFalse);
@@ -212,7 +209,8 @@ void main() {
         'class Keep {}',
       );
       expect(
-        provider.getFile('/mobide/provider/lib/new/deep/added.dart')
+        provider
+            .getFile('/mobide/provider/lib/new/deep/added.dart')
             .readAsStringSync(),
         'class Added {}',
       );
@@ -459,7 +457,8 @@ void main() {
       }
     });
 
-    test('does not expose hidden physical files through external symlinks', () async {
+    test('does not expose hidden physical files through external symlinks',
+        () async {
       final directory = await io.Directory.systemTemp.createTemp(
         'mobide-provider-',
       );
@@ -484,7 +483,8 @@ void main() {
       }
     });
 
-    test('routes external folder symlinks into the workspace snapshot', () async {
+    test('routes external folder symlinks into the workspace snapshot',
+        () async {
       final directory = await io.Directory.systemTemp.createTemp(
         'mobide-provider-',
       );
@@ -516,7 +516,8 @@ void main() {
       }
     });
 
-    test('copies external files between folders of the same provider', () async {
+    test('copies external files between folders of the same provider',
+        () async {
       final directory = await io.Directory.systemTemp.createTemp(
         'mobide-provider-',
       );

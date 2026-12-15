@@ -18,7 +18,6 @@ void main() {
       await controller.dispose();
     });
 
-
     test('moves cursor left and right', () {
       controller.setSelection(EditorSelection.collapsed(5));
 
@@ -183,7 +182,6 @@ void main() {
       controller.moveDown();
       expect(controller.selection.extentOffset, 15);
     });
-
 
     test('moves upward and preserves preferred column', () {
       controller.replaceText('abcde\nxy\nabcdef');
@@ -364,9 +362,7 @@ void main() {
     });
 
     test('history is limited to the configured entry count', () {
-      for (var i = 0;
-          i < EditorController.maxHistoryEntries + 10;
-          i++) {
+      for (var i = 0; i < EditorController.maxHistoryEntries + 10; i++) {
         controller.replaceText('Text $i');
       }
 
@@ -858,7 +854,8 @@ void main() {
         expect(controller.selection.extentOffset, 11);
       });
 
-      test('does not indent the next line when selection ends at its start', () {
+      test('does not indent the next line when selection ends at its start',
+          () {
         controller.replaceText('one\ntwo');
         controller.selectRange(0, 4);
 
@@ -1065,7 +1062,6 @@ void main() {
       expect(controller.document.revision, 0);
     });
 
-
     group('auto indentation', () {
       test('inserts a new line and preserves leading spaces', () {
         controller.replaceText('  hello');
@@ -1195,7 +1191,6 @@ void main() {
       expect(controller.document.text, 'Hello world');
       expect(controller.canUndo, isFalse);
     });
-
   });
 
   group('Unicode boundary validation', () {
@@ -1247,7 +1242,6 @@ void main() {
       );
     });
   });
-
 
   group('Undo/Redo batch coverage', () {
     late EditorController controller;
@@ -1350,7 +1344,6 @@ void main() {
     });
   });
 
-
   group('Smart text selection', () {
     late EditorController controller;
 
@@ -1414,7 +1407,8 @@ void main() {
       expect(controller.selection.extentOffset, offset);
     });
 
-    test('selects line with LF without including line break by default', () async {
+    test('selects line with LF without including line break by default',
+        () async {
       final lineController = EditorController(
         document: const EditorDocument(
           id: 'line-lf',
@@ -1492,185 +1486,185 @@ void main() {
       expect(controller.selection.end, 5);
     });
 
+    group('Find and replace', () {
+      late EditorController controller;
 
-  group('Find and replace', () {
-    late EditorController controller;
+      setUp(() {
+        controller = EditorController(
+          document: const EditorDocument(
+            id: 'find-replace',
+            text: 'Hello world',
+          ),
+        );
+      });
 
-    setUp(() {
-      controller = EditorController(
-        document: const EditorDocument(
-          id: 'find-replace',
-          text: 'Hello world',
-        ),
-      );
+      tearDown(() async {
+        await controller.dispose();
+      });
+
+      test('finds next and previous matches and wraps around', () {
+        controller.replaceText('one two one');
+
+        expect(controller.findNext('one'), isTrue);
+        expect(controller.selection.start, 0);
+        expect(controller.selection.end, 3);
+
+        expect(controller.findNext('one'), isTrue);
+        expect(controller.selection.start, 8);
+        expect(controller.selection.end, 11);
+
+        expect(controller.findNext('one'), isTrue);
+        expect(controller.selection.start, 0);
+
+        expect(controller.findPrevious('one'), isTrue);
+        expect(controller.selection.start, 8);
+      });
+
+      test('supports case-insensitive search', () {
+        controller.replaceText('Hello HELLO hello');
+
+        expect(
+          controller.findNext('hello', caseSensitive: false),
+          isTrue,
+        );
+        expect(controller.selection.start, 0);
+
+        expect(
+          controller.findNext('hello', caseSensitive: true),
+          isTrue,
+        );
+        expect(controller.selection.start, 12);
+        expect(controller.selection.end, 17);
+      });
+
+      test('does not wrap when wrap is false', () {
+        controller.replaceText('cat dog');
+
+        expect(controller.findNext('cat', wrap: false), isTrue);
+        expect(controller.findNext('cat', wrap: false), isFalse);
+
+        controller.setSelection(EditorSelection.collapsed(0));
+        expect(controller.findPrevious('dog', wrap: false), isFalse);
+      });
+
+      test('replaces the selected match as one undoable operation', () {
+        controller.replaceText('cat cat');
+
+        expect(controller.findNext('cat'), isTrue);
+        expect(controller.replaceCurrent('cat', 'dog'), isTrue);
+        expect(controller.document.text, 'dog cat');
+
+        controller.undo();
+        expect(controller.document.text, 'cat cat');
+      });
+
+      test('replace current rejects a non-matching selection', () {
+        controller.replaceText('cat dog');
+        controller.selectRange(0, 3);
+
+        expect(controller.replaceCurrent('dog', 'fox'), isFalse);
+        expect(controller.document.text, 'cat dog');
+      });
+
+      test('replace all is one undo and redo operation', () {
+        controller.replaceText('cat cat cat');
+
+        final count = controller.replaceAll('cat', 'tiger');
+
+        expect(count, 3);
+        expect(controller.document.text, 'tiger tiger tiger');
+
+        controller.undo();
+        expect(controller.document.text, 'cat cat cat');
+
+        controller.redo();
+        expect(controller.document.text, 'tiger tiger tiger');
+      });
+
+      test('replace all supports case-insensitive matching', () {
+        controller.replaceText('Cat cat CAT');
+
+        final count = controller.replaceAll(
+          'cat',
+          'dog',
+          caseSensitive: false,
+        );
+
+        expect(count, 3);
+        expect(controller.document.text, 'dog dog dog');
+      });
+
+      test('replace all keeps a caret at the start of a match', () {
+        controller.replaceText('cat and cat');
+        controller.setSelection(EditorSelection.collapsed(0));
+
+        expect(controller.replaceAll('cat', 'tiger'), 2);
+        expect(controller.document.text, 'tiger and tiger');
+        expect(controller.selection.extentOffset, 0);
+      });
+
+      test('replace all with identical text does not create an undo step', () {
+        controller.replaceText('cat cat');
+        controller.selectRange(0, 3);
+
+        final canUndoBefore = controller.canUndo;
+        final selectionBefore = controller.selection;
+
+        expect(controller.replaceAll('cat', 'cat'), 2);
+        expect(controller.document.text, 'cat cat');
+        expect(controller.canUndo, canUndoBefore);
+        expect(controller.selection.baseOffset, selectionBefore.baseOffset);
+        expect(controller.selection.extentOffset, selectionBefore.extentOffset);
+
+        controller.undo();
+        expect(controller.document.text, 'Hello world');
+      });
+
+      test('replace all preserves reverse selection direction', () {
+        controller.replaceText('cat and dog and cat');
+        controller.selectRange(18, 4);
+
+        expect(controller.replaceAll('cat', 'tiger'), 2);
+        expect(controller.document.text, 'tiger and dog and tiger');
+        expect(controller.selection.baseOffset, 23);
+        expect(controller.selection.extentOffset, 6);
+      });
+
+      test(
+          'replace all adjusts selection after replacements of different lengths',
+          () {
+        controller.replaceText('a xx b xxx c');
+        controller.setSelection(EditorSelection.collapsed(12));
+
+        expect(controller.replaceAll('x', 'LONG'), 5);
+        expect(controller.document.text, 'a LONGLONG b LONGLONGLONG c');
+        expect(controller.selection.extentOffset, 27);
+      });
+
+      test('empty query and missing matches do not modify the document', () {
+        controller.replaceText('hello world');
+
+        expect(controller.findNext(''), isFalse);
+        expect(controller.findPrevious(''), isFalse);
+        expect(controller.replaceCurrent('', 'x'), isFalse);
+        expect(controller.replaceAll('', 'x'), 0);
+        expect(controller.replaceAll('missing', 'x'), 0);
+
+        expect(controller.document.text, 'hello world');
+      });
+
+      test('search offsets remain correct around Unicode characters', () {
+        controller.replaceText('😀 سلام 😀 سلام');
+
+        expect(controller.findNext('سلام'), isTrue);
+        expect(controller.selection.start, 3);
+        expect(controller.selection.end, 7);
+
+        expect(controller.findNext('سلام'), isTrue);
+        expect(controller.selection.start, 11);
+        expect(controller.selection.end, 15);
+      });
     });
-
-    tearDown(() async {
-      await controller.dispose();
-    });
-
-    test('finds next and previous matches and wraps around', () {
-      controller.replaceText('one two one');
-
-      expect(controller.findNext('one'), isTrue);
-      expect(controller.selection.start, 0);
-      expect(controller.selection.end, 3);
-
-      expect(controller.findNext('one'), isTrue);
-      expect(controller.selection.start, 8);
-      expect(controller.selection.end, 11);
-
-      expect(controller.findNext('one'), isTrue);
-      expect(controller.selection.start, 0);
-
-      expect(controller.findPrevious('one'), isTrue);
-      expect(controller.selection.start, 8);
-    });
-
-    test('supports case-insensitive search', () {
-      controller.replaceText('Hello HELLO hello');
-
-      expect(
-        controller.findNext('hello', caseSensitive: false),
-        isTrue,
-      );
-      expect(controller.selection.start, 0);
-
-      expect(
-        controller.findNext('hello', caseSensitive: true),
-        isTrue,
-      );
-      expect(controller.selection.start, 12);
-      expect(controller.selection.end, 17);
-    });
-
-    test('does not wrap when wrap is false', () {
-      controller.replaceText('cat dog');
-
-      expect(controller.findNext('cat', wrap: false), isTrue);
-      expect(controller.findNext('cat', wrap: false), isFalse);
-
-      controller.setSelection(EditorSelection.collapsed(0));
-      expect(controller.findPrevious('dog', wrap: false), isFalse);
-    });
-
-    test('replaces the selected match as one undoable operation', () {
-      controller.replaceText('cat cat');
-
-      expect(controller.findNext('cat'), isTrue);
-      expect(controller.replaceCurrent('cat', 'dog'), isTrue);
-      expect(controller.document.text, 'dog cat');
-
-      controller.undo();
-      expect(controller.document.text, 'cat cat');
-    });
-
-    test('replace current rejects a non-matching selection', () {
-      controller.replaceText('cat dog');
-      controller.selectRange(0, 3);
-
-      expect(controller.replaceCurrent('dog', 'fox'), isFalse);
-      expect(controller.document.text, 'cat dog');
-    });
-
-    test('replace all is one undo and redo operation', () {
-      controller.replaceText('cat cat cat');
-
-      final count = controller.replaceAll('cat', 'tiger');
-
-      expect(count, 3);
-      expect(controller.document.text, 'tiger tiger tiger');
-
-      controller.undo();
-      expect(controller.document.text, 'cat cat cat');
-
-      controller.redo();
-      expect(controller.document.text, 'tiger tiger tiger');
-    });
-
-    test('replace all supports case-insensitive matching', () {
-      controller.replaceText('Cat cat CAT');
-
-      final count = controller.replaceAll(
-        'cat',
-        'dog',
-        caseSensitive: false,
-      );
-
-      expect(count, 3);
-      expect(controller.document.text, 'dog dog dog');
-    });
-
-    test('replace all keeps a caret at the start of a match', () {
-      controller.replaceText('cat and cat');
-      controller.setSelection(EditorSelection.collapsed(0));
-
-      expect(controller.replaceAll('cat', 'tiger'), 2);
-      expect(controller.document.text, 'tiger and tiger');
-      expect(controller.selection.extentOffset, 0);
-    });
-
-    test('replace all with identical text does not create an undo step', () {
-      controller.replaceText('cat cat');
-      controller.selectRange(0, 3);
-
-      final canUndoBefore = controller.canUndo;
-      final selectionBefore = controller.selection;
-
-      expect(controller.replaceAll('cat', 'cat'), 2);
-      expect(controller.document.text, 'cat cat');
-      expect(controller.canUndo, canUndoBefore);
-      expect(controller.selection.baseOffset, selectionBefore.baseOffset);
-      expect(controller.selection.extentOffset, selectionBefore.extentOffset);
-
-      controller.undo();
-      expect(controller.document.text, 'Hello world');
-    });
-
-    test('replace all preserves reverse selection direction', () {
-      controller.replaceText('cat and dog and cat');
-      controller.selectRange(18, 4);
-
-      expect(controller.replaceAll('cat', 'tiger'), 2);
-      expect(controller.document.text, 'tiger and dog and tiger');
-      expect(controller.selection.baseOffset, 23);
-      expect(controller.selection.extentOffset, 6);
-    });
-
-    test('replace all adjusts selection after replacements of different lengths', () {
-      controller.replaceText('a xx b xxx c');
-      controller.setSelection(EditorSelection.collapsed(12));
-
-      expect(controller.replaceAll('x', 'LONG'), 5);
-      expect(controller.document.text, 'a LONGLONG b LONGLONGLONG c');
-      expect(controller.selection.extentOffset, 27);
-    });
-
-    test('empty query and missing matches do not modify the document', () {
-      controller.replaceText('hello world');
-
-      expect(controller.findNext(''), isFalse);
-      expect(controller.findPrevious(''), isFalse);
-      expect(controller.replaceCurrent('', 'x'), isFalse);
-      expect(controller.replaceAll('', 'x'), 0);
-      expect(controller.replaceAll('missing', 'x'), 0);
-
-      expect(controller.document.text, 'hello world');
-    });
-
-    test('search offsets remain correct around Unicode characters', () {
-      controller.replaceText('😀 سلام 😀 سلام');
-
-      expect(controller.findNext('سلام'), isTrue);
-      expect(controller.selection.start, 3);
-      expect(controller.selection.end, 7);
-
-      expect(controller.findNext('سلام'), isTrue);
-      expect(controller.selection.start, 11);
-      expect(controller.selection.end, 15);
-    });
-  });
-
   });
 
   group('Line comment support', () {
@@ -1780,5 +1774,4 @@ void main() {
       expect(controller.document.text, '// first\n// second');
     });
   });
-
 }

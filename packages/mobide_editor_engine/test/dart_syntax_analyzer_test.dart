@@ -19,7 +19,8 @@ void main() {
           '"""multi\nline"""' +
           ';';
 
-      final strings = analyzer.analyze(source)
+      final strings = analyzer
+          .analyze(source)
           .where((token) => token.type == SyntaxTokenType.string)
           .toList();
 
@@ -67,7 +68,8 @@ void main() {
       final tokens = analyzer.analyze('var a = 10 ~/ 3; a ~/= 2;');
 
       expect(
-        tokens.where((t) => t.type == SyntaxTokenType.operator)
+        tokens
+            .where((t) => t.type == SyntaxTokenType.operator)
             .map((t) => t.lexeme),
         ['=', '~/', '~/='],
       );
@@ -79,13 +81,15 @@ void main() {
       );
 
       expect(
-        tokens.where((t) => t.type == SyntaxTokenType.number)
+        tokens
+            .where((t) => t.type == SyntaxTokenType.number)
             .map((t) => t.lexeme),
         ['12.5', '0xFF', '0b1010', '0B10'],
       );
 
       expect(
-        tokens.where((t) => t.type == SyntaxTokenType.operator)
+        tokens
+            .where((t) => t.type == SyntaxTokenType.operator)
             .map((t) => t.lexeme),
         ['=', '+', '+', '+'],
       );
@@ -96,9 +100,8 @@ void main() {
         'a // line\n/* outer /* inner */ end */ b',
       );
 
-      final comments = tokens
-          .where((t) => t.type == SyntaxTokenType.comment)
-          .toList();
+      final comments =
+          tokens.where((t) => t.type == SyntaxTokenType.comment).toList();
 
       expect(comments, hasLength(2));
       expect(comments.first.lexeme, '// line');

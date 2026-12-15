@@ -105,7 +105,8 @@ void main() {
       );
     });
 
-    test('retains an open document after its persisted file is deleted', () async {
+    test('retains an open document after its persisted file is deleted',
+        () async {
       openDocuments.open(
         'lib/main.dart',
         const EditorDocument(
@@ -145,7 +146,8 @@ void main() {
       );
     });
 
-    test('remains unchanged after workspace and open documents change', () async {
+    test('remains unchanged after workspace and open documents change',
+        () async {
       openDocuments.open(
         'lib/main.dart',
         const EditorDocument(

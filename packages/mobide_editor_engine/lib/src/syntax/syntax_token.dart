@@ -25,6 +25,5 @@ class SyntaxToken {
       other.type == type;
 
   @override
-  int get hashCode =>
-      Object.hash(lexeme, startOffset, endOffset, type);
+  int get hashCode => Object.hash(lexeme, startOffset, endOffset, type);
 }

@@ -27,9 +27,7 @@ class MemoryWorkspaceFileSystem
 
   @override
   Future<List<WorkspaceFile>> listFiles() async {
-    final files = _files.keys
-        .map((path) => WorkspaceFile(path: path))
-        .toList()
+    final files = _files.keys.map((path) => WorkspaceFile(path: path)).toList()
       ..sort((a, b) => a.path.compareTo(b.path));
 
     return List<WorkspaceFile>.unmodifiable(files);

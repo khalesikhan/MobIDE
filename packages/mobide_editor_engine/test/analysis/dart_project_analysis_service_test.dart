@@ -6,8 +6,7 @@ import 'package:mobide_editor_engine/src/analysis/dart_project_analysis_service.
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-String get testSdkPath =>
-    p.dirname(p.dirname(Platform.resolvedExecutable));
+String get testSdkPath => p.dirname(p.dirname(Platform.resolvedExecutable));
 
 Future<WorkspaceSnapshot> createAnalysisSnapshot(
   Map<String, String> files,
@@ -64,8 +63,7 @@ class Helper {
 
         expect(
           diagnostics.where(
-            (diagnostic) =>
-                diagnostic.severity == DiagnosticSeverity.error,
+            (diagnostic) => diagnostic.severity == DiagnosticSeverity.error,
           ),
           isEmpty,
           reason: 'Imported workspace symbols should resolve correctly.',
@@ -193,8 +191,7 @@ void broken() {
 
         expect(
           diagnostics.every(
-            (item) => item.filePath != null &&
-                item.filePath!.endsWith('.dart'),
+            (item) => item.filePath != null && item.filePath!.endsWith('.dart'),
           ),
           isTrue,
           reason: 'Non-Dart workspace files must not be analyzed.',
@@ -273,7 +270,8 @@ class Helper {}
                 item.message.contains('value'),
           ),
           isTrue,
-          reason: 'The importing file must be reanalyzed after its dependency changes.',
+          reason:
+              'The importing file must be reanalyzed after its dependency changes.',
         );
       } finally {
         await manager.dispose();

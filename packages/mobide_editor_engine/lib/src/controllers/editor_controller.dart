@@ -55,14 +55,11 @@ class EditorController {
 
   EditorSelection get selection => _selection;
 
-  Stream<EditorDocument> get documentChanges =>
-      _documentChanges.stream;
+  Stream<EditorDocument> get documentChanges => _documentChanges.stream;
 
-  Stream<EditorSelection> get selectionChanges =>
-      _selectionChanges.stream;
+  Stream<EditorSelection> get selectionChanges => _selectionChanges.stream;
 
-  Stream<EditorHistoryState> get historyChanges =>
-      _historyChanges.stream;
+  Stream<EditorHistoryState> get historyChanges => _historyChanges.stream;
 
   EditorHistoryState get historyState => EditorHistoryState(
         canUndo: canUndo,
@@ -87,9 +84,7 @@ class EditorController {
       !isUndoGroupOpen &&
       (_typingGroupSnapshot != null || _undoHistory.isNotEmpty);
 
-  bool get canRedo =>
-      !isUndoGroupOpen &&
-      _redoHistory.isNotEmpty;
+  bool get canRedo => !isUndoGroupOpen && _redoHistory.isNotEmpty;
 
   bool get isUndoGroupOpen => _undoGroupDepth > 0;
 
@@ -218,8 +213,7 @@ class EditorController {
       final codeUnit = text.codeUnitAt(index);
 
       if (codeUnit == 0x0D) {
-        if (index + 1 < text.length &&
-            text.codeUnitAt(index + 1) == 0x0A) {
+        if (index + 1 < text.length && text.codeUnitAt(index + 1) == 0x0A) {
           return '\r\n';
         }
 
@@ -312,8 +306,6 @@ class EditorController {
     }
   }
 
-
-
   /// Finds the next occurrence of [query] and selects it.
   ///
   /// Search wraps to the beginning when [wrap] is true.
@@ -334,9 +326,8 @@ class EditorController {
 
     if (matches.isEmpty) return false;
 
-    final offset = _selection.isCollapsed
-        ? _selection.extentOffset
-        : _selection.end;
+    final offset =
+        _selection.isCollapsed ? _selection.extentOffset : _selection.end;
 
     RegExpMatch? result;
     for (final match in matches) {
@@ -373,9 +364,8 @@ class EditorController {
 
     if (matches.isEmpty) return false;
 
-    final offset = _selection.isCollapsed
-        ? _selection.extentOffset
-        : _selection.start;
+    final offset =
+        _selection.isCollapsed ? _selection.extentOffset : _selection.start;
 
     RegExpMatch? result;
     for (final match in matches) {
@@ -455,13 +445,10 @@ class EditorController {
         }
 
         if (offset <= match.end) {
-          return match.start +
-              accumulatedDelta +
-              replacement.length;
+          return match.start + accumulatedDelta + replacement.length;
         }
 
-        accumulatedDelta += replacement.length -
-            (match.end - match.start);
+        accumulatedDelta += replacement.length - (match.end - match.start);
       }
 
       return offset + accumulatedDelta;
@@ -539,7 +526,6 @@ class EditorController {
     );
   }
 
-
   /// Selects the word at the given UTF-16 offset.
   ///
   /// Letters, numbers and underscores are treated as word characters.
@@ -576,11 +562,9 @@ class EditorController {
 
     var targetIndex = -1;
     for (var index = 0; index < runeOffsets.length; index++) {
-      final runeEnd = runeOffsets[index] +
-          (runes[index] > 0xFFFF ? 2 : 1);
+      final runeEnd = runeOffsets[index] + (runes[index] > 0xFFFF ? 2 : 1);
 
-      if (targetOffset >= runeOffsets[index] &&
-          targetOffset < runeEnd) {
+      if (targetOffset >= runeOffsets[index] && targetOffset < runeEnd) {
         targetIndex = index;
         break;
       }
@@ -607,15 +591,13 @@ class EditorController {
         first--;
       }
 
-      while (last + 1 < runes.length &&
-          _isWordRune(runes[last + 1])) {
+      while (last + 1 < runes.length && _isWordRune(runes[last + 1])) {
         last++;
       }
     }
 
     final start = runeOffsets[first];
-    final end = runeOffsets[last] +
-        (runes[last] > 0xFFFF ? 2 : 1);
+    final end = runeOffsets[last] + (runes[last] > 0xFFFF ? 2 : 1);
 
     selectRange(start, end);
   }
@@ -735,7 +717,6 @@ class EditorController {
     );
     _selectionChanges.add(_selection);
   }
-
 
   /// Moves the cursor one Unicode code point to the left.
   ///
@@ -925,9 +906,8 @@ class EditorController {
     final selection = _selection;
 
     final firstLineStart = _lineStartOffset(text, selection.start);
-    final lastRelevantOffset = selection.isCollapsed
-        ? selection.extentOffset
-        : selection.end - 1;
+    final lastRelevantOffset =
+        selection.isCollapsed ? selection.extentOffset : selection.end - 1;
     final lastLineStart = _lineStartOffset(text, lastRelevantOffset);
 
     final lineStarts = <int>[0];
@@ -936,8 +916,7 @@ class EditorController {
       final codeUnit = text.codeUnitAt(index);
 
       if (codeUnit == 0x0D) {
-        if (index + 1 < text.length &&
-            text.codeUnitAt(index + 1) == 0x0A) {
+        if (index + 1 < text.length && text.codeUnitAt(index + 1) == 0x0A) {
           index++;
         }
         lineStarts.add(index + 1);
@@ -964,8 +943,7 @@ class EditorController {
 
       var removeCount = 0;
 
-      if (lineStart < text.length &&
-          text.codeUnitAt(lineStart) == 0x09) {
+      if (lineStart < text.length && text.codeUnitAt(lineStart) == 0x09) {
         removeCount = 1;
       } else {
         while (removeCount < indent.length &&
@@ -1147,13 +1125,11 @@ class EditorController {
 
     var offset = selection.extentOffset;
 
-    while (offset < text.length &&
-        !_isWhitespace(text.codeUnitAt(offset))) {
+    while (offset < text.length && !_isWhitespace(text.codeUnitAt(offset))) {
       offset++;
     }
 
-    while (offset < text.length &&
-        _isWhitespace(text.codeUnitAt(offset))) {
+    while (offset < text.length && _isWhitespace(text.codeUnitAt(offset))) {
       offset++;
     }
 
@@ -1235,8 +1211,7 @@ class EditorController {
 
     _preferredColumn ??= offset - lineStart;
 
-    final nextLineStart =
-        lineEnd + _lineBreakLengthAt(text, lineEnd);
+    final nextLineStart = lineEnd + _lineBreakLengthAt(text, lineEnd);
     final nextLineEnd = _lineEndOffset(text, nextLineStart);
     final nextLineLength = nextLineEnd - nextLineStart;
 
@@ -1313,7 +1288,6 @@ class EditorController {
     return _wordCharacterPattern.hasMatch(String.fromCharCode(rune));
   }
 
-
   bool _isWhitespace(int codeUnit) {
     return _whitespacePattern.hasMatch(
       String.fromCharCode(codeUnit),
@@ -1339,16 +1313,13 @@ class EditorController {
     final text = _document.text;
     final textLength = text.length;
 
-    if (start < 0 ||
-        end < start ||
-        end > textLength) {
+    if (start < 0 || end < start || end > textLength) {
       throw RangeError(
         'Text range must satisfy 0 <= start <= end <= document length.',
       );
     }
 
-    if (_splitsSurrogatePair(text, start) ||
-        _splitsSurrogatePair(text, end)) {
+    if (_splitsSurrogatePair(text, start) || _splitsSurrogatePair(text, end)) {
       throw RangeError(
         'Text range boundaries must not split a UTF-16 surrogate pair.',
       );
@@ -1373,8 +1344,7 @@ class EditorController {
       );
     }
 
-    final changed =
-        selection.baseOffset != _selection.baseOffset ||
+    final changed = selection.baseOffset != _selection.baseOffset ||
         selection.extentOffset != _selection.extentOffset;
 
     if (!changed) return;
@@ -1514,8 +1484,7 @@ class EditorController {
       totalCodeUnits += snapshot.text.length;
     }
 
-    while (_undoHistory.length + _redoHistory.length >
-            maxHistoryEntries ||
+    while (_undoHistory.length + _redoHistory.length > maxHistoryEntries ||
         totalCodeUnits > maxHistoryCodeUnits) {
       final List<_EditorSnapshot> target;
 

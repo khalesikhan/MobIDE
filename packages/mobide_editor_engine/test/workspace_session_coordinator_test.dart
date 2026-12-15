@@ -4,8 +4,7 @@ import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-String get testSdkPath =>
-    p.dirname(p.dirname(Platform.resolvedExecutable));
+String get testSdkPath => p.dirname(p.dirname(Platform.resolvedExecutable));
 
 late EditorWorkspace workspace;
 
@@ -37,7 +36,7 @@ void main() {
 
     setUp(() async {
       session = await createSession();
-        controllerDisposed = false;
+      controllerDisposed = false;
 
       controller = EditorController(
         document: const EditorDocument(
@@ -49,13 +48,12 @@ void main() {
 
     tearDown(() async {
       await session.dispose();
-        if (!controllerDisposed) {
-          await controller.dispose();
-        }
+      if (!controllerDisposed) {
+        await controller.dispose();
+      }
     });
 
-    test('attaches controller and synchronizes document changes',
-        () async {
+    test('attaches controller and synchronizes document changes', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
@@ -86,8 +84,7 @@ void main() {
       expect(session.openDocuments.isOpen('lib/other.dart'), isFalse);
     });
 
-    test('refreshes snapshot with the latest controller content',
-        () async {
+    test('refreshes snapshot with the latest controller content', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       controller.replaceText('void main() { print("latest"); }');
@@ -100,8 +97,7 @@ void main() {
       );
     });
 
-    test('analyzes unsaved editor content through the session',
-        () async {
+    test('analyzes unsaved editor content through the session', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       controller.replaceText(
@@ -131,8 +127,7 @@ void main() {
       );
     });
 
-    test('preserves attachment when closing a dirty document fails',
-        () async {
+    test('preserves attachment when closing a dirty document fails', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       controller.replaceText('void main() { print("unsaved"); }');
@@ -170,8 +165,7 @@ void main() {
       expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
     });
 
-    test('discards changes and detaches the document when requested',
-        () async {
+    test('discards changes and detaches the document when requested', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       controller.replaceText('void main() { print("discard"); }');
@@ -206,38 +200,37 @@ void main() {
       );
     });
 
-          test(
-        'preserves the latest document and allows reattachment after external controller disposal',
-        () async {
-          await session.attachDocument('lib/main.dart', controller);
+    test(
+      'preserves the latest document and allows reattachment after external controller disposal',
+      () async {
+        await session.attachDocument('lib/main.dart', controller);
 
-          const finalText = 'void main() { print("final"); }';
-          controller.replaceText(finalText);
+        const finalText = 'void main() { print("final"); }';
+        controller.replaceText(finalText);
 
-          await controller.dispose();
-            controllerDisposed = true;
-          await session.refreshSnapshot();
+        await controller.dispose();
+        controllerDisposed = true;
+        await session.refreshSnapshot();
 
-          expect(
-            session.openDocuments.get('lib/main.dart')?.text,
-            finalText,
-          );
+        expect(
+          session.openDocuments.get('lib/main.dart')?.text,
+          finalText,
+        );
 
-          final replacement = EditorController(
-            document: session.openDocuments.get('lib/main.dart')!,
-          );
+        final replacement = EditorController(
+          document: session.openDocuments.get('lib/main.dart')!,
+        );
 
-          await session.attachDocument('lib/main.dart', replacement);
+        await session.attachDocument('lib/main.dart', replacement);
 
-          expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
+        expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
 
-          await session.dispose();
-          await replacement.dispose();
-        },
-      );
+        await session.dispose();
+        await replacement.dispose();
+      },
+    );
 
-test('does not synchronize controller changes after disposal',
-        () async {
+    test('does not synchronize controller changes after disposal', () async {
       await session.attachDocument('lib/main.dart', controller);
 
       await session.dispose();
@@ -393,12 +386,12 @@ test('does not synchronize controller changes after disposal',
       final cleanedDiagnostics = session.diagnosticsStream
           .firstWhere(
             (items) =>
-              items.any(
-                (item) => item.message.contains('missingDeletionSentinel'),
-              ) &&
-              items.every(
-                (item) => item.filePath != 'lib/broken.dart',
-              ),
+                items.any(
+                  (item) => item.message.contains('missingDeletionSentinel'),
+                ) &&
+                items.every(
+                  (item) => item.filePath != 'lib/broken.dart',
+                ),
           )
           .timeout(const Duration(seconds: 15));
 

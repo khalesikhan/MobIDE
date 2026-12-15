@@ -58,8 +58,7 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
 
   void _validatePath(String path) {
     _ensureActive();
-    if (!pathContext.isAbsolute(path) ||
-        pathContext.normalize(path) != path) {
+    if (!pathContext.isAbsolute(path) || pathContext.normalize(path) != path) {
       throw ArgumentError.value(
         path,
         'path',
@@ -71,8 +70,7 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
   bool _isWorkspacePath(String path) =>
       path == rootPath || pathContext.isWithin(rootPath, path);
 
-  bool _isVirtualAncestor(String path) =>
-      pathContext.isWithin(path, rootPath);
+  bool _isVirtualAncestor(String path) => pathContext.isWithin(path, rootPath);
 
   bool _isVirtualPath(String path) =>
       _isWorkspacePath(path) || _isVirtualAncestor(path);
@@ -81,8 +79,7 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
     String path, {
     bool asFolder = false,
   }) =>
-      (_isWorkspacePath(path) ||
-              (asFolder && _isVirtualAncestor(path)))
+      (_isWorkspacePath(path) || (asFolder && _isVirtualAncestor(path)))
           ? _memoryProvider
           : _physicalProvider;
 
@@ -228,16 +225,12 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
         .toList()
       ..sort((a, b) => b.length.compareTo(a.length));
 
-    final added = next.keys
-        .where((path) => !previous.containsKey(path))
-        .toList()
-      ..sort();
+    final added =
+        next.keys.where((path) => !previous.containsKey(path)).toList()..sort();
 
     final changed = next.keys
         .where(
-          (path) =>
-              previous.containsKey(path) &&
-              previous[path] != next[path],
+          (path) => previous.containsKey(path) && previous[path] != next[path],
         )
         .toList()
       ..sort();
@@ -298,8 +291,7 @@ class WorkspaceResourceProvider implements fs.ResourceProvider {
   void _removeEmptyParentFolders(String relativePath) {
     var current = pathContext.dirname(_absolutePath(relativePath));
 
-    while (current != rootPath &&
-        pathContext.isWithin(rootPath, current)) {
+    while (current != rootPath && pathContext.isWithin(rootPath, current)) {
       final folder = _memoryProvider.getFolder(current);
 
       if (!folder.exists || folder.getChildren().isNotEmpty) {
@@ -336,8 +328,7 @@ abstract class _WorkspaceResource implements fs.Resource {
   String get shortName => delegate.shortName;
 
   @override
-  fs.Folder get parent =>
-      owner.getFolder(owner.pathContext.dirname(path));
+  fs.Folder get parent => owner.getFolder(owner.pathContext.dirname(path));
 
   void _ensureWritable() {
     if (owner._isVirtualPath(path)) {
@@ -456,8 +447,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
     final childPath = folder.canonicalizePath(relPath);
     owner._validatePath(childPath);
 
-    if (owner._isWorkspacePath(path) &&
-        !owner._isWorkspacePath(childPath)) {
+    if (owner._isWorkspacePath(path) && !owner._isWorkspacePath(childPath)) {
       throw ArgumentError.value(
         relPath,
         'relPath',
@@ -469,8 +459,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   }
 
   @override
-  String canonicalizePath(String path) =>
-      _canonicalizeChildPath(path);
+  String canonicalizePath(String path) => _canonicalizeChildPath(path);
 
   @override
   bool contains(String path) {
@@ -487,8 +476,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   @override
   fs.Resource getChild(String relPath) {
     final childPath = canonicalizePath(relPath);
-    if (owner._isVirtualAncestor(path) &&
-        !owner._isWorkspacePath(childPath)) {
+    if (owner._isVirtualAncestor(path) && !owner._isWorkspacePath(childPath)) {
       throw ArgumentError.value(
         relPath,
         'relPath',
@@ -501,8 +489,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   @override
   fs.File getChildAssumingFile(String relPath) {
     final childPath = canonicalizePath(relPath);
-    if (owner._isVirtualAncestor(path) &&
-        !owner._isWorkspacePath(childPath)) {
+    if (owner._isVirtualAncestor(path) && !owner._isWorkspacePath(childPath)) {
       return _WorkspaceFile(
         owner,
         owner._memoryProvider.getFile(childPath),
@@ -514,8 +501,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   @override
   fs.Folder getChildAssumingFolder(String relPath) {
     final childPath = canonicalizePath(relPath);
-    if (owner._isVirtualAncestor(path) &&
-        !owner._isWorkspacePath(childPath)) {
+    if (owner._isVirtualAncestor(path) && !owner._isWorkspacePath(childPath)) {
       return _WorkspaceFolder(
         owner,
         owner._memoryProvider.getFolder(childPath),
@@ -525,8 +511,7 @@ class _WorkspaceFolder extends _WorkspaceResource implements fs.Folder {
   }
 
   @override
-  List<fs.Resource> getChildren() =>
-      List<fs.Resource>.unmodifiable(
+  List<fs.Resource> getChildren() => List<fs.Resource>.unmodifiable(
         folder.getChildren().map(owner._wrap),
       );
 

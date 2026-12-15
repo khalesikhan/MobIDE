@@ -24,9 +24,9 @@ class WorkspaceSessionCoordinator {
     required WorkspaceSnapshot initialSnapshot,
     required DartAnalysisContextManager contextManager,
     required this._analysisDebounce,
-    })  : _workspace = workspace,
+  })  : _workspace = workspace,
         _openDocuments = openDocuments,
-          _snapshot = initialSnapshot,
+        _snapshot = initialSnapshot,
         _contextManager = contextManager,
         _analysisService = DartProjectAnalysisService(
           contextManager: contextManager,
@@ -72,12 +72,13 @@ class WorkspaceSessionCoordinator {
   }
 
   /// The workspace owned by this session.
-    final EditorWorkspace _workspace;
+  final EditorWorkspace _workspace;
 
   /// The open-document store owned by this session.
-    final OpenDocumentStore _openDocuments;
-    /// Read-only access to the open documents in this session.
-    OpenDocumentReader get openDocuments => _openDocuments;
+  final OpenDocumentStore _openDocuments;
+
+  /// Read-only access to the open documents in this session.
+  OpenDocumentReader get openDocuments => _openDocuments;
 
   final AnalysisConfiguration configuration;
   final DartAnalysisContextManager _contextManager;
@@ -125,7 +126,7 @@ class WorkspaceSessionCoordinator {
     });
   }
 
-    void _enqueueStreamOperation(Future<void> Function() operation) {
+  void _enqueueStreamOperation(Future<void> Function() operation) {
     final zone = Zone.current;
 
     unawaited(
@@ -136,7 +137,6 @@ class WorkspaceSessionCoordinator {
       ),
     );
   }
-
 
   void _scheduleAnalysis({
     bool immediate = false,
@@ -187,8 +187,7 @@ class WorkspaceSessionCoordinator {
 
     final nextDiagnostics = <String, List<EditorDiagnostic>>{
       for (final entry in _diagnosticsByPath.entries)
-        if (currentDartPaths.contains(entry.key))
-          entry.key: entry.value,
+        if (currentDartPaths.contains(entry.key)) entry.key: entry.value,
     };
 
     final pathsToAnalyze = <String>{
@@ -199,17 +198,14 @@ class WorkspaceSessionCoordinator {
       pathsToAnalyze.addAll(currentDartPaths);
     }
 
-    final sortedPaths = pathsToAnalyze
-        .where(currentDartPaths.contains)
-        .toList()
+    final sortedPaths = pathsToAnalyze.where(currentDartPaths.contains).toList()
       ..sort();
 
     for (final relativePath in sortedPaths) {
       if (generation != _analysisGeneration || _disposed) return;
 
       final absolutePath = p.join(nextSnapshot.rootPath, relativePath);
-      final fileDiagnostics =
-          await _analysisService.analyzeFile(absolutePath);
+      final fileDiagnostics = await _analysisService.analyzeFile(absolutePath);
 
       if (generation != _analysisGeneration || _disposed) return;
       nextDiagnostics[relativePath] = fileDiagnostics;
@@ -239,7 +235,7 @@ class WorkspaceSessionCoordinator {
     }
   }
 
-void _ensureActive() {
+  void _ensureActive() {
     if (_disposed) {
       throw StateError(
         'WorkspaceSessionCoordinator has been disposed.',
@@ -261,7 +257,8 @@ void _ensureActive() {
     final latest = controller.document;
     final stored = _openDocuments.get(path);
 
-    if (stored == null || latest.id != stored.id ||
+    if (stored == null ||
+        latest.id != stored.id ||
         latest.revision < stored.revision) {
       throw StateError('Attached document state is inconsistent: $path');
     }
@@ -300,8 +297,10 @@ void _ensureActive() {
         throw StateError('A controller is already attached: $normalizedPath');
       }
 
-      if (_controllers.values.any((attached) => identical(attached, controller))) {
-        throw StateError("This EditorController is already attached to another document.");
+      if (_controllers.values
+          .any((attached) => identical(attached, controller))) {
+        throw StateError(
+            "This EditorController is already attached to another document.");
       }
 
       final document = controller.document;
@@ -374,7 +373,7 @@ void _ensureActive() {
       final normalizedPath = normalizeWorkspacePath(path);
       _syncControllerDocument(normalizedPath);
 
-        // Do not cancel the subscription until close succeeds. A dirty-close
+      // Do not cancel the subscription until close succeeds. A dirty-close
       // failure must leave the document fully attached and editable.
       final closed = _openDocuments.close(
         normalizedPath,

@@ -152,8 +152,7 @@ class DartAnalysisContextManager {
     }
 
     for (final context in contexts) {
-      final analyzerAffectedPaths =
-          await context.applyPendingFileChanges();
+      final analyzerAffectedPaths = await context.applyPendingFileChanges();
 
       for (final absolutePath in analyzerAffectedPaths) {
         if (!_isWorkspacePath(absolutePath) ||
@@ -178,7 +177,6 @@ class DartAnalysisContextManager {
     _pendingAffectedPaths.clear();
 
     return completedPaths;
-
   }
 
   void _validateAbsolutePath(String absolutePath) {

@@ -30,8 +30,7 @@ String normalizeWorkspacePath(String path) {
 }
 
 class WorkspaceFile {
-  WorkspaceFile({required String path})
-      : path = normalizeWorkspacePath(path);
+  WorkspaceFile({required String path}) : path = normalizeWorkspacePath(path);
 
   final String path;
 
