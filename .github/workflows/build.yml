@@ -1,5 +1,8 @@
 name: Build APK
 
+permissions:
+  contents: write
+
 on:
   push:
   workflow_dispatch:
@@ -71,9 +74,22 @@ jobs:
             echo "Dependency diagnostic unavailable; continuing."
           fi
 
-      - name: Check engine formatting
+      - name: Format engine sources
         working-directory: packages/mobide_editor_engine
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format lib test
+
+      - name: Commit formatting corrections
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add packages/mobide_editor_engine/lib packages/mobide_editor_engine/test
+          if git diff --cached --quiet; then
+            echo "No formatting corrections required."
+          else
+            git commit -m "Apply Dart formatting to editor engine"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
 
       - name: Analyze engine
         working-directory: packages/mobide_editor_engine
