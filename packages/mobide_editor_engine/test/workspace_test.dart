@@ -74,6 +74,19 @@ void main() {
       );
     });
 
+    test('memory file-system snapshots are independent and immutable',
+        () async {
+      final snapshot = await fileSystem.readSnapshot();
+
+      await fileSystem.writeFile('lib/main.dart', 'void changed() {}');
+
+      expect(snapshot['lib/main.dart'], 'void main() {}');
+      expect(
+        () => snapshot['lib/new.dart'] = 'void newFile() {}',
+        throwsUnsupportedError,
+      );
+    });
+
     test('lists files in sorted immutable order', () async {
       final files = await workspace.listFiles();
 

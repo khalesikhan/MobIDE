@@ -1,7 +1,9 @@
 import 'workspace_file.dart';
 import 'workspace_file_system.dart';
+import 'workspace_file_system_snapshot_provider.dart';
 
-class MemoryWorkspaceFileSystem implements WorkspaceFileSystem {
+class MemoryWorkspaceFileSystem
+    implements WorkspaceFileSystem, WorkspaceFileSystemSnapshotProvider {
   MemoryWorkspaceFileSystem({
     Map<String, String> initialFiles = const {},
   }) {
@@ -17,6 +19,11 @@ class MemoryWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   final Map<String, String> _files = {};
+
+  @override
+  Future<Map<String, String>> readSnapshot() async {
+    return Map<String, String>.unmodifiable(Map<String, String>.of(_files));
+  }
 
   @override
   Future<List<WorkspaceFile>> listFiles() async {

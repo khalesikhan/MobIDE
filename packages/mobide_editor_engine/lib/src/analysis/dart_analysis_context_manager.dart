@@ -60,6 +60,9 @@ class DartAnalysisContextManager {
 
   bool _disposed = false;
 
+  final Set<String> _pendingDartPaths = <String>{};
+  final Set<String> _pendingAffectedPaths = <String>{};
+
   /// Returns the analysis context for a file in the current workspace.
   AnalysisContext contextFor(String absolutePath) {
     _ensureActive();
@@ -108,26 +111,36 @@ class DartAnalysisContextManager {
     }
 
     final updatedPaths = _resourceProvider.updateSnapshot(snapshot);
-
-    if (updatedPaths.isEmpty) {
-      _snapshot = snapshot;
-      return const <String>{};
-    }
-
     _snapshot = snapshot;
 
-    final dartUpdatedPaths = updatedPaths
-        .where((path) => p.extension(path) == '.dart')
-        .toSet();
+    _pendingDartPaths.addAll(
+      updatedPaths.where((path) => p.extension(path) == '.dart'),
+    );
 
-    if (dartUpdatedPaths.isEmpty) {
-      return const <String>{};
+    return synchronizePendingChanges();
+  }
+
+  /// Retries Analyzer notifications that did not complete successfully.
+  ///
+  /// Pending paths are retained if any context fails, allowing the same
+  /// workspace snapshot to be retried safely.
+  Future<Set<String>> synchronizePendingChanges() async {
+    _ensureActive();
+
+    if (_pendingDartPaths.isEmpty) {
+      final completedPaths = Set<String>.unmodifiable(
+        _pendingAffectedPaths,
+      );
+      _pendingAffectedPaths.clear();
+      return completedPaths;
     }
 
-    final contexts = <AnalysisContext>{};
-    final affectedPaths = <String>{...dartUpdatedPaths};
+    final pendingPaths = Set<String>.of(_pendingDartPaths);
+    _pendingAffectedPaths.addAll(pendingPaths);
 
-    for (final relativePath in dartUpdatedPaths) {
+    final contexts = <AnalysisContext>{};
+
+    for (final relativePath in pendingPaths) {
       final absolutePath = p.join(
         configuration.workspaceRoot,
         relativePath,
@@ -148,7 +161,7 @@ class DartAnalysisContextManager {
           continue;
         }
 
-        affectedPaths.add(
+        _pendingAffectedPaths.add(
           p.relative(
             absolutePath,
             from: configuration.workspaceRoot,
@@ -157,7 +170,15 @@ class DartAnalysisContextManager {
       }
     }
 
-    return Set<String>.unmodifiable(affectedPaths);
+    _pendingDartPaths.removeAll(pendingPaths);
+
+    final completedPaths = Set<String>.unmodifiable(
+      _pendingAffectedPaths,
+    );
+    _pendingAffectedPaths.clear();
+
+    return completedPaths;
+
   }
 
   void _validateAbsolutePath(String absolutePath) {

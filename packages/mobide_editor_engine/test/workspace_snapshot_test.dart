@@ -22,6 +22,26 @@ void main() {
       openDocuments = OpenDocumentStore();
     });
 
+    test('supports file systems without snapshot capability', () async {
+      final legacyFileSystem = _LegacyWorkspaceFileSystem({
+        'lib/main.dart': 'void main() {}',
+      });
+      final legacyWorkspace = EditorWorkspace(
+        id: 'legacy-project',
+        rootPath: '/projects/legacy',
+        fileSystem: legacyFileSystem,
+      );
+
+      final snapshot = await WorkspaceSnapshot.capture(
+        workspace: legacyWorkspace,
+        openDocuments: openDocuments,
+      );
+
+      expect(snapshot.readFile('lib/main.dart'), 'void main() {}');
+      expect(legacyFileSystem.listFilesCalls, 1);
+      expect(legacyFileSystem.readFileCalls, 1);
+    });
+
     test('captures persisted files in sorted order', () async {
       final snapshot = await WorkspaceSnapshot.capture(
         workspace: workspace,
@@ -203,6 +223,47 @@ void main() {
       );
     });
 
+    test('rejects a document nested beneath a persisted file', () async {
+      openDocuments.open(
+        'lib/main.dart/child.dart',
+        const EditorDocument(
+          id: 'nested-document',
+          text: 'void child() {}',
+        ),
+      );
+
+      await expectLater(
+        WorkspaceSnapshot.capture(
+          workspace: workspace,
+          openDocuments: openDocuments,
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects a persisted file nested beneath an open document', () async {
+      await workspace.writeFile(
+        'lib/new.dart/child.dart',
+        'void child() {}',
+      );
+
+      openDocuments.open(
+        'lib/new.dart',
+        const EditorDocument(
+          id: 'parent-document',
+          text: 'class Parent {}',
+        ),
+      );
+
+      await expectLater(
+        WorkspaceSnapshot.capture(
+          workspace: workspace,
+          openDocuments: openDocuments,
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('throws when reading a file absent from the snapshot', () async {
       final snapshot = await WorkspaceSnapshot.capture(
         workspace: workspace,
@@ -216,3 +277,41 @@ void main() {
     });
   });
 }
+
+class _LegacyWorkspaceFileSystem implements WorkspaceFileSystem {
+  _LegacyWorkspaceFileSystem(Map<String, String> files)
+      : _delegate = MemoryWorkspaceFileSystem(initialFiles: files);
+
+  final MemoryWorkspaceFileSystem _delegate;
+
+  int listFilesCalls = 0;
+  int readFileCalls = 0;
+
+  @override
+  Future<List<WorkspaceFile>> listFiles() {
+    listFilesCalls++;
+    return _delegate.listFiles();
+  }
+
+  @override
+  Future<bool> exists(String relativePath) {
+    return _delegate.exists(relativePath);
+  }
+
+  @override
+  Future<String> readFile(String relativePath) {
+    readFileCalls++;
+    return _delegate.readFile(relativePath);
+  }
+
+  @override
+  Future<void> writeFile(String relativePath, String content) {
+    return _delegate.writeFile(relativePath, content);
+  }
+
+  @override
+  Future<bool> deleteFile(String relativePath) {
+    return _delegate.deleteFile(relativePath);
+  }
+}
+\n

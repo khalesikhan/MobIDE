@@ -1,7 +1,21 @@
 import '../models/editor_document.dart';
 import 'workspace_file.dart';
 
-class OpenDocumentStore {
+abstract interface class OpenDocumentReader {
+  Map<String, EditorDocument> get documentsByPath;
+
+  int get length;
+  bool get isEmpty;
+  bool get isNotEmpty;
+
+  List<EditorDocument> get documents;
+
+  bool isOpen(String path);
+  EditorDocument? get(String path);
+  bool isDirty(String path);
+}
+
+class OpenDocumentStore implements OpenDocumentReader {
   final Map<String, EditorDocument> _documents = {};
   final Map<String, String> _savedTexts = {};
 

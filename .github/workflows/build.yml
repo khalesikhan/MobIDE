@@ -71,6 +71,10 @@ jobs:
             echo "Dependency diagnostic unavailable; continuing."
           fi
 
+      - name: Check engine formatting
+        working-directory: packages/mobide_editor_engine
+        run: dart format --output=none --set-exit-if-changed lib test
+
       - name: Analyze engine
         working-directory: packages/mobide_editor_engine
         run: dart analyze

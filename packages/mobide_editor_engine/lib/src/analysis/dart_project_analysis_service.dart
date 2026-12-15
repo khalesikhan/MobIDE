@@ -55,6 +55,13 @@ class DartProjectAnalysisService {
   Future<List<EditorDiagnostic>> _analyzeFile(
     String absolutePath,
   ) async {
+    final affectedPaths =
+        await _contextManager.synchronizePendingChanges();
+
+    for (final path in affectedPaths) {
+      _cache.remove(path);
+    }
+
     final context = _contextManager.contextFor(absolutePath);
 
     final relativePath = p.relative(
@@ -62,7 +69,8 @@ class DartProjectAnalysisService {
       from: _contextManager.configuration.workspaceRoot,
     );
 
-    final currentSource = _contextManager.snapshot.readFile(relativePath);
+    final currentSource =
+        _contextManager.snapshot.readFile(relativePath);
     final cachedEntry = _cache[relativePath];
 
     if (cachedEntry != null && cachedEntry.source == currentSource) {
@@ -117,19 +125,26 @@ class DartProjectAnalysisService {
     WorkspaceSnapshot snapshot,
   ) {
     return _runExclusive(() async {
-      final affectedPaths = await _contextManager.updateSnapshot(snapshot);
+      try {
+        final affectedPaths =
+            await _contextManager.updateSnapshot(snapshot);
 
-      final currentPaths = snapshot.contents.keys.toSet();
+        final currentPaths = snapshot.contents.keys.toSet();
 
-      _cache.removeWhere(
-        (path, _) => !currentPaths.contains(path),
-      );
+        _cache.removeWhere(
+          (path, _) => !currentPaths.contains(path),
+        );
 
-      for (final path in affectedPaths) {
-        _cache.remove(path);
+        for (final path in affectedPaths) {
+          _cache.remove(path);
+        }
+
+        return affectedPaths;
+      } catch (_) {
+        // Never serve cached diagnostics after a failed workspace update.
+        _cache.clear();
+        rethrow;
       }
-
-      return affectedPaths;
     });
   }
 

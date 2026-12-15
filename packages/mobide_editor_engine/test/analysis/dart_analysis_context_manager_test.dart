@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
+import 'package:mobide_editor_engine/src/analysis/dart_analysis_context_manager.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
