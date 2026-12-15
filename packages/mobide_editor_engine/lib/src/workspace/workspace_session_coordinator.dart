@@ -23,11 +23,12 @@ class WorkspaceSessionCoordinator {
     required this.configuration,
     required WorkspaceSnapshot initialSnapshot,
     required DartAnalysisContextManager contextManager,
-    required this._analysisDebounce,
+    required Duration analysisDebounce,
   })  : _workspace = workspace,
         _openDocuments = openDocuments,
         _snapshot = initialSnapshot,
         _contextManager = contextManager,
+        _analysisDebounce = analysisDebounce,
         _analysisService = DartProjectAnalysisService(
           contextManager: contextManager,
         );
@@ -64,7 +65,7 @@ class WorkspaceSessionCoordinator {
       configuration: configuration,
       initialSnapshot: initialSnapshot,
       contextManager: contextManager,
-      _analysisDebounce: analysisDebounce,
+      analysisDebounce: analysisDebounce,
     );
 
     session._scheduleAnalysis(immediate: true);

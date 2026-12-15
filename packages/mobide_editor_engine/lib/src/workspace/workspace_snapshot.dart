@@ -102,7 +102,9 @@ class WorkspaceSnapshot {
     final fileSystem = workspace.fileSystem;
 
     if (fileSystem is WorkspaceFileSystemSnapshotProvider) {
-      contents.addAll(await fileSystem.readSnapshot());
+      final snapshotProvider =
+          fileSystem as WorkspaceFileSystemSnapshotProvider;
+      contents.addAll(await snapshotProvider.readSnapshot());
     } else {
       final workspaceFiles = await workspace.listFiles();
 
