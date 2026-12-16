@@ -10,6 +10,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -37,6 +38,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -69,6 +71,7 @@ void main() {
 
     Widget buildSurface(TextEditingController controller) {
       return MaterialApp(
+        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -113,6 +116,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
