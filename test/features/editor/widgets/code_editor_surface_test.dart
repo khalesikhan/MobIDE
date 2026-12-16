@@ -107,7 +107,7 @@ void main() {
     void expectLinesAligned(List<int> indexes) {
       final firstIndex = indexes.first;
       final firstNumberRect = tester.getRect(
-        find.text('${firstIndex + 1}'),
+        find.byKey(ValueKey('line-number-row-$firstIndex')),
       );
       final firstCaretRect = editable.getLocalRectForCaret(
         TextPosition(offset: lineStarts[firstIndex]),
@@ -118,7 +118,7 @@ void main() {
 
       for (final index in indexes.skip(1)) {
         final numberRect = tester.getRect(
-          find.text('${index + 1}'),
+          find.byKey(ValueKey('line-number-row-$index')),
         );
         final caretRect = editable.getLocalRectForCaret(
           TextPosition(offset: lineStarts[index]),

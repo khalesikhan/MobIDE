@@ -146,6 +146,7 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
                 itemCount: _lineCount,
                 itemBuilder: (context, index) {
                   return Padding(
+                    key: ValueKey('line-number-row-$index'),
                     padding: const EdgeInsets.only(right: 10),
                     child: Align(
                       alignment: Alignment.centerRight,
