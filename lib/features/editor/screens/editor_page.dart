@@ -703,7 +703,7 @@ class _EditorPageState extends State<EditorPage> {
         foregroundColor: Colors.white,
         elevation: 0,
         title: activeFileName == null
-            ? const Text('MobIDE')
+            ? null
             : Text(
                 activeFileName,
                 maxLines: 1,
@@ -749,55 +749,43 @@ class _EditorPageState extends State<EditorPage> {
               ),
             ),
           ),
+          IconButton(
+            tooltip: 'Comment / Uncomment',
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 40, height: 48),
+            onPressed: _toggleComment,
+            icon: const Icon(Icons.comment_outlined),
+          ),
           StreamBuilder<EditorHistoryState>(
-              stream: _engine.historyChanges,
-              initialData: _engine.historyState,
-              builder: (context, snapshot) {
-                final history = snapshot.data ?? _engine.historyState;
-                return PopupMenuButton<String>(
-                  tooltip: 'Editor actions',
-                  icon: const Icon(Icons.more_vert_rounded),
-                  onSelected: (action) {
-                    if (action == 'comment') {
-                      _toggleComment();
-                    } else if (action == 'undo') {
-                      _engine.undo();
-                    } else if (action == 'redo') {
-                      _engine.redo();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem<String>(
-                      value: 'comment',
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.comment_outlined),
-                        title: Text('Comment / Uncomment'),
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'undo',
-                      enabled: history.canUndo,
-                      child: const ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.undo_rounded),
-                        title: Text('Undo'),
-                      ),
-                    ),
-                    PopupMenuItem<String>(
-                      value: 'redo',
-                      enabled: history.canRedo,
-                      child: const ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.redo_rounded),
-                        title: Text('Redo'),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-            ],
+            stream: _engine.historyChanges,
+            initialData: _engine.historyState,
+            builder: (context, snapshot) {
+              final history = snapshot.data ?? _engine.historyState;
+              return Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: 'Undo',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 40, height: 48),
+                    onPressed: history.canUndo ? _engine.undo : null,
+                    icon: const Icon(Icons.undo_rounded),
+                  ),
+                  IconButton(
+                    tooltip: 'Redo',
+                    visualDensity: VisualDensity.compact,
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 40, height: 48),
+                    onPressed: history.canRedo ? _engine.redo : null,
+                    icon: const Icon(Icons.redo_rounded),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
       ),
       body: SafeArea(
         child: ColoredBox(

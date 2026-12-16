@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/editor/widgets/code_editor_surface.dart';
@@ -59,6 +60,77 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     controller.dispose();
     focusNode.dispose();
+  });
+
+  testWidgets('keeps line numbers aligned with text rows including blank lines',
+      (tester) async {
+    final lines = List<String>.generate(
+      40,
+      (index) => index % 4 == 1 ? '' : 'line${index + 1}',
+    );
+    final lineStarts = <int>[];
+    var textOffset = 0;
+
+    for (final line in lines) {
+      lineStarts.add(textOffset);
+      textOffset += line.length + 1;
+    }
+
+    final controller = TextEditingController(text: lines.join('\n'));
+    final focusNode = FocusNode();
+
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeEditorSurface(
+            controller: controller,
+            focusNode: focusNode,
+            autofocus: false,
+          ),
+        ),
+      ),
+    );
+
+    final editable = tester.renderObject<RenderEditable>(
+      find.byType(EditableText),
+    );
+
+    void expectLinesAligned(List<int> indexes) {
+      for (final index in indexes) {
+        final numberRect = tester.getRect(find.text('${index + 1}'));
+        final caretRect = editable.getLocalRectForCaret(
+          TextPosition(offset: lineStarts[index]),
+        );
+        final caretCenter = editable.localToGlobal(caretRect.center);
+
+        expect(
+          numberRect.center.dy,
+          closeTo(caretCenter.dy, 4),
+          reason: 'Line ${index + 1} should align with its text row.',
+        );
+      }
+    }
+
+    expectLinesAligned([0, 1, 2, 3]);
+
+    final initialScrollOffset = editable.offset.pixels;
+
+    await tester.drag(
+      find.byType(TextField),
+      const Offset(0, -180),
+    );
+    await tester.pumpAndSettle();
+
+    expect(editable.offset.pixels, greaterThan(initialScrollOffset));
+    expectLinesAligned([8, 9, 10, 11]);
   });
 
   testWidgets('switches its text listener when the controller changes',

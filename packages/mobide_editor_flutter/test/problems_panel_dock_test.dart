@@ -81,6 +81,29 @@ tester.view.devicePixelRatio = 1;
     expect(updatedHeight, 270);
   });
 
+  testWidgets('vertical resize handle has an expanded touch target', (tester) async {
+    double updatedHeight = 230;
+
+    await pumpDock(
+      tester,
+      onHeightChanged: (value) => updatedHeight = value,
+    );
+
+    final handle = find.byKey(verticalResizeKey);
+    final rect = tester.getRect(handle);
+
+    expect(rect.height, 36);
+    expect(rect.width, 400);
+
+    await tester.dragFrom(
+      Offset(rect.left + 2, rect.center.dy),
+      const Offset(0, -20),
+    );
+    await tester.pump();
+
+    expect(updatedHeight, 250);
+  });
+
   testWidgets('horizontal resize changes panel width', (tester) async {
     double updatedWidth = 200;
 
@@ -98,6 +121,31 @@ tester.view.devicePixelRatio = 1;
     await tester.pump();
 
     expect(updatedWidth, 210);
+  });
+
+  testWidgets('horizontal resize handle has an expanded touch target', (tester) async {
+    double updatedWidth = 200;
+
+    await pumpDock(
+      tester,
+      position: ProblemsPanelPosition.right,
+      width: 200,
+      onWidthChanged: (value) => updatedWidth = value,
+    );
+
+    final handle = find.byKey(horizontalResizeKey);
+    final rect = tester.getRect(handle);
+
+    expect(rect.width, 36);
+    expect(rect.height, 600);
+
+    await tester.dragFrom(
+      Offset(rect.center.dx, rect.top + 2),
+      const Offset(-20, 0),
+    );
+    await tester.pump();
+
+    expect(updatedWidth, 220);
   });
 
   testWidgets('panel extent preserves editor space', (tester) async {

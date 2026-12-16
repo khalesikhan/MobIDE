@@ -15,6 +15,12 @@ class CodeEditorSurface extends StatefulWidget {
   static const double _fontSize = 14;
   static const double _lineHeight = 1.6;
   static const double _lineExtent = _fontSize * _lineHeight;
+  static const StrutStyle _lineStrut = StrutStyle(
+    fontFamily: 'monospace',
+    fontSize: _fontSize,
+    height: _lineHeight,
+    forceStrutHeight: true,
+  );
   static const Color _editorColor = Color(0xFF1E2938);
   static const Color _textColor = Color(0xFFD4DCE7);
   static const Color _gutterColor = Color(0xFF182333);
@@ -145,6 +151,7 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
                       alignment: Alignment.centerRight,
                       child: Text(
                         '${index + 1}',
+                        strutStyle: CodeEditorSurface._lineStrut,
                         style: const TextStyle(
                           fontFamily: 'monospace',
                           fontSize: CodeEditorSurface._fontSize,
@@ -170,6 +177,7 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
               keyboardType: TextInputType.multiline,
               textInputAction: TextInputAction.newline,
               textAlignVertical: TextAlignVertical.top,
+              strutStyle: CodeEditorSurface._lineStrut,
               autocorrect: false,
               enableSuggestions: false,
               showCursor: true,

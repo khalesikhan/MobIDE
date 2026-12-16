@@ -152,8 +152,8 @@ _boundedExtent(width + delta, available, vertical: false),
               );
             },
       child: SizedBox(
-        height: vertical ? 12 : null,
-        width: vertical ? null : 12,
+        height: vertical ? 36 : double.infinity,
+        width: vertical ? double.infinity : 36,
         child: Center(
           child: Container(
             width: vertical ? 38 : 4,
