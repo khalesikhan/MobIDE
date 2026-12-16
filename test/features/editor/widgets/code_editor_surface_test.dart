@@ -99,9 +99,10 @@ void main() {
       ),
     );
 
-    final editable = tester.renderObject<RenderEditable>(
+    final editableState = tester.state<EditableTextState>(
       find.byType(EditableText),
     );
+    final editable = editableState.renderEditable;
 
     void expectLinesAligned(List<int> indexes) {
       for (final index in indexes) {
