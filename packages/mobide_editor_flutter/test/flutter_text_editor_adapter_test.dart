@@ -477,6 +477,11 @@ group('Automatic bracket and quote pairing', () {
 
     try {
       adapter.textController.value = const TextEditingValue(
+        text: '  value',
+        selection: TextSelection.collapsed(offset: 2),
+      );
+
+      adapter.textController.value = const TextEditingValue(
         text: '  \nvalue',
         selection: TextSelection.collapsed(offset: 3),
         composing: TextRange(start: 2, end: 3),
