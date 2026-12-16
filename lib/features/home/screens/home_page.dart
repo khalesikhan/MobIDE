@@ -7,6 +7,7 @@ import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
 import '../../editor/utils/project_file_support.dart';
 import '../../projects/application/saf_project_controller.dart';
+import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
 import '../../settings/screens/settings_page.dart';
 
