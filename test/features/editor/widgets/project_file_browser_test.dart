@@ -45,7 +45,7 @@ void main() {
     expect(find.text('main.dart'), findsOneWidget);
     expect(find.text('lib/main.dart'), findsOneWidget);
     expect(find.text('index.html'), findsOneWidget);
-    expect(find.text('Unsaved changes'), findsOneWidget);
+    expect(find.byTooltip('Unsaved changes'), findsOneWidget);
   });
 
   testWidgets('calls the selection callback with the tapped file path',

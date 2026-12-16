@@ -55,8 +55,8 @@ class ProgrammingKeyboard extends StatelessWidget {
             child: InkWell(
               borderRadius: BorderRadius.circular(7),
               onTap: () => onInsert(_valueFor(key)),
-              child: SizedBox(
-                minWidth: 38,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 38),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
                   child: Center(

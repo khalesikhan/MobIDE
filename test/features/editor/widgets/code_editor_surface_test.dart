@@ -108,8 +108,8 @@ void main() {
     );
     final focusNode = FocusNode();
 
-    await tester.view.setPhysicalSize(const Size(800, 600));
-    await tester.view.setDevicePixelRatio(1);
+    tester.view.physicalSize = const Size(800, 600);
+    tester.view.devicePixelRatio = 1;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -131,7 +131,7 @@ void main() {
         of: find.byType(CodeEditorSurface),
         matching: find.byType(Scrollable),
       ),
-    );
+    ).toList(growable: false);
 
     expect(scrollables, hasLength(2));
     expect(
@@ -149,7 +149,8 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.view.resetPhysicalSize();
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
     controller.dispose();
     focusNode.dispose();
   });

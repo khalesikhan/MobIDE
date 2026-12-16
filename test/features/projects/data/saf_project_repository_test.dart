@@ -124,7 +124,12 @@ SafWorkspaceEntry _directory(String name) => SafWorkspaceEntry(
     );
 
 class _FakeGateway implements SafWorkspaceGateway {
-  SafWorkspaceEntry? selectedDirectory = _directory('MobIDE');
+  SafWorkspaceEntry? selectedDirectory = SafWorkspaceEntry(
+    uri: 'content://mobide/project',
+    name: 'MobIDE',
+    isDirectory: true,
+    relativePath: '',
+  );
   bool hasAccess = true;
 
   @override
