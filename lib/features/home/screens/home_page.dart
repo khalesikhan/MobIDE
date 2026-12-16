@@ -5,14 +5,19 @@ import '../../../core/constants/app_colors.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
+import '../../editor/utils/project_file_support.dart';
+import '../../projects/application/saf_project_controller.dart';
+import '../../projects/data/saf_project_repository.dart';
 import '../../settings/screens/settings_page.dart';
 
 class HomePage extends StatelessWidget {
   final LocaleController controller;
+  final SafProjectController projectController;
 
   const HomePage({
     super.key,
     required this.controller,
+    required this.projectController,
   });
 
   @override
@@ -143,14 +148,7 @@ class HomePage extends StatelessWidget {
                     child: Directionality(
                       textDirection: TextDirection.ltr,
                       child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(
-                              builder: (_) => const EditorPage(),
-                            ),
-                          );
-                        },
+                        onPressed: () => _enterIde(context),
                         icon: const Icon(Icons.arrow_back_rounded),
                         label: Directionality(
                           textDirection:
@@ -196,38 +194,91 @@ class HomePage extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: AppColors.panel,
-                borderRadius: BorderRadius.circular(17),
-              ),
-              child: Column(
-                children: [
-                  const Icon(
-                    Icons.folder_open_rounded,
-                    size: 43,
-                    color: AppColors.muted,
+            ListenableBuilder(
+              listenable: projectController,
+              builder: (context, _) {
+                final projects = projectController.recentProjects;
+                return Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: AppColors.panel,
+                    borderRadius: BorderRadius.circular(17),
                   ),
-                  const SizedBox(height: 12),
-                  Text(
-                    l10n.noProjects,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    l10n.createFirstProject,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: AppColors.muted,
-                      fontSize: 12,
-                    ),
-                  ),
-                ],
-              ),
+                  child: projectController.isLoading
+                      ? const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Center(child: CircularProgressIndicator()),
+                        )
+                      : projects.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: [
+                                  const Icon(
+                                    Icons.folder_open_rounded,
+                                    size: 43,
+                                    color: AppColors.muted,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    l10n.noProjects,
+                                    style: const TextStyle(
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    l10n.createFirstProject,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: AppColors.muted,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : Column(
+                              children: [
+                                for (final project in projects)
+                                  ListTile(
+                                    leading: const Icon(
+                                      Icons.folder_rounded,
+                                      color: AppColors.orange,
+                                    ),
+                                    title: Text(
+                                      project.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                    subtitle: Text(
+                                      project.hasAccess
+                                          ? project.uri
+                                          : 'Access unavailable',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: AppColors.muted,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                    trailing: IconButton(
+                                      tooltip: 'Remove from recent projects',
+                                      onPressed: () =>
+                                          projectController.removeRecentProject(
+                                        project.uri,
+                                      ),
+                                      icon: const Icon(Icons.close_rounded),
+                                    ),
+                                    onTap: project.hasAccess
+                                        ? () => _openProject(context, project)
+                                        : null,
+                                  ),
+                              ],
+                            ),
+                );
+              },
             ),
             const SizedBox(height: 28),
             Align(
@@ -285,6 +336,26 @@ class HomePage extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            const Row(
+              children: [
+                Expanded(
+                  child: LanguageCard(
+                    name: 'HTML',
+                    extension: '.html',
+                    icon: Icons.html_rounded,
+                  ),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: LanguageCard(
+                    name: 'CSS',
+                    extension: '.css',
+                    icon: Icons.palette_outlined,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -327,28 +398,114 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  static Widget _newProjectButton(
+  Widget _newProjectButton(
     BuildContext context,
     AppLocalizations l10n,
   ) {
     return TextButton.icon(
-      onPressed: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(l10n.createProjectComingSoon),
-          ),
-        );
+      onPressed: () async {
+        final project = await projectController.pickProject();
+        if (!context.mounted || project == null) return;
+        await _openProject(context, project);
       },
-      icon: const Icon(
-        Icons.add,
-        color: AppColors.orange,
-      ),
+      icon: const Icon(Icons.add, color: AppColors.orange),
       label: Text(
         l10n.newProject,
-        style: const TextStyle(
-          color: AppColors.orange,
-        ),
+        style: const TextStyle(color: AppColors.orange),
       ),
     );
   }
+
+  Future<void> _enterIde(BuildContext context) async {
+    final accessible = projectController.recentProjects
+        .where((project) => project.hasAccess)
+        .toList();
+
+    if (accessible.isNotEmpty) {
+      await _openProject(context, accessible.first);
+      return;
+    }
+
+    final project = await projectController.pickProject();
+    if (!context.mounted) return;
+
+    if (project == null) {
+      final message = projectController.errorMessage;
+      if (message != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message)),
+        );
+      }
+      return;
+    }
+
+    await _openProject(context, project);
+  }
+
+  Future<void> _openProject(
+    BuildContext context,
+    SafProjectRecord project,
+  ) async {
+    SafProjectSession? session;
+    var ownershipTransferred = false;
+
+    try {
+      session = await projectController.openProject(project);
+      final files = await session.listFiles();
+
+      if (!context.mounted) return;
+
+      if (files.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This project has no files yet.'),
+          ),
+        );
+        return;
+      }
+
+      final editableFiles = files
+          .where((file) => ProjectFileSupport.isEditable(file.path))
+          .toList(growable: false);
+
+      if (editableFiles.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This project has no supported text files.'),
+          ),
+        );
+        return;
+      }
+
+      final file = editableFiles.first;
+      final document = await session.openFile(file.path);
+
+      if (!context.mounted) return;
+
+      final navigation = Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => EditorPage(
+            session: session!,
+            initialPath: file.path,
+            initialDocument: document,
+          ),
+        ),
+      );
+
+      ownershipTransferred = true;
+      await navigation;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Unable to open project: $error')),
+        );
+      }
+    } finally {
+      if (!ownershipTransferred && session != null) {
+        session.close(discardChanges: true);
+      }
+    }
+  }
+
 }

@@ -3,8 +3,27 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobide_editor_flutter/mobide_editor_flutter.dart';
 
+import '../../projects/application/saf_project_session.dart';
+import '../utils/project_file_support.dart';
+import '../widgets/project_file_browser.dart';
+import '../widgets/code_editor_surface.dart';
+import '../widgets/programming_keyboard.dart';
+
 class EditorPage extends StatefulWidget {
-  const EditorPage({super.key});
+  const EditorPage({
+    super.key,
+    this.session,
+    this.initialPath,
+    this.initialDocument,
+  }) : assert(
+         session == null ||
+             (initialPath != null && initialDocument != null),
+         'A project session requires an initial file path and document.',
+       );
+
+  final SafProjectSession? session;
+  final String? initialPath;
+  final EditorDocument? initialDocument;
 
   @override
   State<EditorPage> createState() => _EditorPageState();
@@ -16,13 +35,13 @@ class _EditorPageState extends State<EditorPage> {
   static const _textColor = Color(0xFFD4DCE7);
   static const _accentColor = Color(0xFFFF7547);
 
-  late final EditorController _engine;
-  late final FlutterTextEditorAdapter _adapter;
-  late final TextEditingController _textController;
+  late EditorController _engine;
+  late FlutterTextEditorAdapter _adapter;
+  late TextEditingController _textController;
 
-  late final SyntaxDiagnosticsController _diagnosticsController;
-  late final StreamSubscription<List<EditorDiagnostic>>
-      _diagnosticsSubscription;
+  SyntaxDiagnosticsController? _diagnosticsController;
+  StreamSubscription<List<EditorDiagnostic>>? _diagnosticsSubscription;
+  StreamSubscription<EditorDocument>? _documentSubscription;
 
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _replaceController = TextEditingController();
@@ -35,45 +54,86 @@ class _EditorPageState extends State<EditorPage> {
   double _problemsPanelHeight = 230;
   double _problemsPanelWidth = 300;
   List<EditorDiagnostic> _diagnostics = const [];
+  String? _activePath;
+  List<WorkspaceFile> _projectFiles = const [];
+  bool _isSwitchingFile = false;
+  bool _isSaving = false;
+  bool _allowPop = false;
+  bool _isHandlingExit = false;
 
   @override
   void initState() {
     super.initState();
 
     _engine = EditorController(
-      document: const EditorDocument(
-        id: 'mobide-welcome',
-        text: '''void main() {
+      document: widget.initialDocument ??
+          const EditorDocument(
+            id: 'mobide-welcome',
+            text: '''void main() {
   final appName = 'MobIDE';
   print('Welcome to \$appName');
 }''',
-      ),
+          ),
     );
 
+    _activePath = widget.initialPath;
+    if (widget.session != null) unawaited(_refreshProjectFiles());
     _adapter = FlutterTextEditorAdapter();
     unawaited(_adapter.attach(_engine));
     _textController = _adapter.textController;
 
-    _diagnosticsController = SyntaxDiagnosticsController(
-      textController: _textController,
-      path: 'main.dart',
-    );
-
-    _diagnosticsSubscription =
-        _diagnosticsController.diagnostics.listen((diagnostics) {
-      if (!mounted) return;
-      _adapter.updateDiagnostics(diagnostics);
-      setState(() {
-        _diagnostics = List<EditorDiagnostic>.unmodifiable(diagnostics);
+    if (widget.session != null && widget.initialPath != null) {
+      _documentSubscription = _engine.documentChanges.listen((document) {
+        widget.session!.updateDocument(widget.initialPath!, document);
       });
-    });
+    }
+
+    final currentPath = widget.initialPath ?? 'main.dart';
+    if (currentPath.toLowerCase().endsWith('.dart')) {
+      final diagnosticsController = SyntaxDiagnosticsController(
+        textController: _textController,
+        path: currentPath,
+      );
+      _diagnosticsController = diagnosticsController;
+
+      _diagnosticsSubscription =
+          diagnosticsController.diagnostics.listen((diagnostics) {
+        if (!mounted) return;
+        _adapter.updateDiagnostics(diagnostics);
+        setState(() {
+          _diagnostics = List<EditorDiagnostic>.unmodifiable(diagnostics);
+        });
+      });
+    }
+  }
+
+  Future<void> _cleanupSafely(
+    Future<void> Function() cleanup,
+  ) async {
+    try {
+      await cleanup();
+    } catch (error, stackTrace) {
+      debugPrint('Editor cleanup warning: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    }
   }
 
   Future<void> _releaseEditor() async {
-    await _diagnosticsSubscription.cancel();
-    await _diagnosticsController.dispose();
-    await _adapter.detach();
-    await _engine.dispose();
+    await _cleanupSafely(() async {
+      await _documentSubscription?.cancel();
+    });
+    await _cleanupSafely(() async {
+      await _diagnosticsSubscription?.cancel();
+    });
+    await _cleanupSafely(() async {
+      await _diagnosticsController?.dispose();
+    });
+    await _cleanupSafely(() async {
+      await _adapter.detach();
+    });
+    await _cleanupSafely(() async {
+      await _engine.dispose();
+    });
   }
 
   @override
@@ -85,6 +145,334 @@ class _EditorPageState extends State<EditorPage> {
     unawaited(_releaseEditor());
 
     super.dispose();
+  }
+
+
+  Future<void> _refreshProjectFiles() async {
+    final session = widget.session;
+    if (session == null) return;
+
+    try {
+      final files = await session.listFiles();
+      if (!mounted) return;
+      setState(() {
+        _projectFiles = List<WorkspaceFile>.unmodifiable(files);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not load project files: $error')),
+      );
+    }
+  }
+
+  Set<String> get _dirtyPaths {
+    final session = widget.session;
+    if (session == null) return const {};
+
+    return session.openDocuments.documentsByPath.keys
+        .where(session.isDirty)
+        .toSet();
+  }
+
+  Future<void> _saveCurrentFile() async {
+    final session = widget.session;
+    final path = _activePath;
+    if (session == null || path == null || _isSaving) return;
+
+    setState(() => _isSaving = true);
+    try {
+      session.updateDocument(path, _engine.document);
+      await session.saveFile(path);
+      if (!mounted) return;
+
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('File saved')),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not save file: $error')),
+      );
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
+  }
+
+
+
+  Future<void> _selectProjectFile(String path) async {
+    if (!ProjectFileSupport.isEditable(path)) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('This file type is not supported.'),
+          ),
+        );
+      }
+      return;
+    }
+
+    final session = widget.session;
+    if (session == null ||
+        path == _activePath ||
+        _isSwitchingFile) {
+      return;
+    }
+
+    setState(() => _isSwitchingFile = true);
+
+    EditorController? pendingEngine;
+    FlutterTextEditorAdapter? pendingAdapter;
+    SyntaxDiagnosticsController? pendingDiagnostics;
+    StreamSubscription<EditorDocument>? pendingDocumentSubscription;
+    StreamSubscription<List<EditorDiagnostic>>?
+        pendingDiagnosticsSubscription;
+
+    var committed = false;
+
+    try {
+      final document = await session.openFile(path);
+      if (!mounted) {
+        throw StateError('Editor page was closed');
+      }
+
+      final newEngine = EditorController(document: document);
+      pendingEngine = newEngine;
+
+      final newAdapter = FlutterTextEditorAdapter();
+      pendingAdapter = newAdapter;
+
+      await newAdapter.attach(newEngine);
+      if (!mounted) {
+        throw StateError('Editor page was closed');
+      }
+
+      SyntaxDiagnosticsController? newDiagnostics;
+
+      if (path.toLowerCase().endsWith('.dart')) {
+        newDiagnostics = SyntaxDiagnosticsController(
+          textController: newAdapter.textController,
+          path: path,
+        );
+        pendingDiagnostics = newDiagnostics;
+
+        pendingDiagnosticsSubscription =
+            newDiagnostics.diagnostics.listen((items) {
+          if (!mounted || !identical(_adapter, newAdapter)) {
+            return;
+          }
+
+          newAdapter.updateDiagnostics(items);
+          setState(() {
+            _diagnostics =
+                List<EditorDiagnostic>.unmodifiable(items);
+          });
+        });
+      }
+
+      pendingDocumentSubscription =
+          newEngine.documentChanges.listen((updatedDocument) {
+        session.updateDocument(path, updatedDocument);
+      });
+
+      final previousPath = _activePath;
+      if (previousPath != null) {
+        session.updateDocument(previousPath, _engine.document);
+      }
+
+      final oldEngine = _engine;
+      final oldAdapter = _adapter;
+      final oldDocumentSubscription = _documentSubscription;
+      final oldDiagnosticsSubscription = _diagnosticsSubscription;
+      final oldDiagnostics = _diagnosticsController;
+
+      _engine = newEngine;
+      _adapter = newAdapter;
+      _textController = newAdapter.textController;
+      _documentSubscription = pendingDocumentSubscription;
+      _diagnosticsSubscription = pendingDiagnosticsSubscription;
+      _diagnosticsController = newDiagnostics;
+      _activePath = path;
+      _diagnostics = const [];
+
+      committed = true;
+      pendingEngine = null;
+      pendingAdapter = null;
+      pendingDocumentSubscription = null;
+      pendingDiagnosticsSubscription = null;
+      pendingDiagnostics = null;
+
+      if (mounted) {
+        setState(() => _isSwitchingFile = false);
+      }
+
+      await _cleanupSafely(() async {
+        await oldDocumentSubscription?.cancel();
+      });
+      await _cleanupSafely(() async {
+        await oldDiagnosticsSubscription?.cancel();
+      });
+      await _cleanupSafely(() async {
+        await oldDiagnostics?.dispose();
+      });
+      await _cleanupSafely(() async {
+        await oldAdapter.detach();
+      });
+      await _cleanupSafely(() async {
+        await oldEngine.dispose();
+      });
+    } catch (error) {
+      if (!committed) {
+        await _cleanupSafely(() async {
+          await pendingDocumentSubscription?.cancel();
+        });
+        await _cleanupSafely(() async {
+          await pendingDiagnosticsSubscription?.cancel();
+        });
+        await _cleanupSafely(() async {
+          await pendingDiagnostics?.dispose();
+        });
+        if (pendingAdapter != null) {
+          await _cleanupSafely(() async {
+            await pendingAdapter!.detach();
+          });
+        }
+        if (pendingEngine != null) {
+          await _cleanupSafely(() async {
+            await pendingEngine!.dispose();
+          });
+        }
+      }
+
+      if (mounted) {
+        setState(() => _isSwitchingFile = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not open file: $error')),
+        );
+      }
+    }
+  }
+
+  Future<void> _handleExit() async {
+    if (_allowPop || _isHandlingExit || !mounted) return;
+
+    _isHandlingExit = true;
+    final session = widget.session;
+
+    try {
+      if (session == null || _dirtyPaths.isEmpty) {
+        session?.close();
+        if (!mounted) return;
+        setState(() => _allowPop = true);
+        Navigator.of(context).pop();
+        return;
+      }
+
+      final choice = await showDialog<String>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Unsaved changes'),
+          content: const Text(
+            'Some project files have unsaved changes.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'cancel'),
+              child: const Text('Continue editing'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, 'discard'),
+              child: const Text('Discard changes'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, 'save'),
+              child: const Text('Save and exit'),
+            ),
+          ],
+        ),
+      );
+
+      if (!mounted || choice == null || choice == 'cancel') return;
+
+      if (choice == 'save') {
+        final activePath = _activePath;
+        if (activePath != null) {
+          session.updateDocument(activePath, _engine.document);
+        }
+
+        for (final path in _dirtyPaths.toList()) {
+          await session.saveFile(path);
+        }
+      } else if (choice != 'discard') {
+        return;
+      }
+
+      session.close(discardChanges: choice == 'discard');
+
+      if (!mounted) return;
+      setState(() => _allowPop = true);
+      Navigator.of(context).pop();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not finish project exit: $error')),
+      );
+    } finally {
+      _isHandlingExit = false;
+    }
+  }
+
+  Future<void> _showProjectFiles() async {
+    if (widget.session == null) return;
+
+    await _refreshProjectFiles();
+    if (!mounted) return;
+
+    final selectedPath = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: _backgroundColor,
+      isScrollControlled: true,
+      builder: (context) {
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(context).height * 0.65,
+            child: Column(
+              children: [
+                const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Text(
+                    'PROJECT FILES',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.8,
+                    ),
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFF34465A)),
+                Expanded(
+                  child: ProjectFileBrowser(
+                    files: _projectFiles,
+                    activePath: _activePath,
+                    dirtyPaths: _dirtyPaths,
+                    onFileSelected: (path) {
+                      Navigator.of(context).pop(path);
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (selectedPath != null && mounted) {
+      await _selectProjectFile(selectedPath);
+    }
   }
 
   void _toggleSearchPanel() {
@@ -150,7 +538,40 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   void _toggleComment() {
-    _engine.toggleLineComment(prefix: '//');
+    final extension = _activePath?.split('.').last.toLowerCase();
+    final prefix = extension == 'py' ? '#' : '//';
+
+    if (extension == 'html' || extension == 'htm' || extension == 'css') {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Line comments are not configured for this file type.'),
+        ),
+      );
+      return;
+    }
+
+    _engine.toggleLineComment(prefix: prefix);
+  }
+
+  void _insertKeyboardText(String value) {
+    final text = _textController.text;
+    final selection = _textController.selection;
+
+    final start = selection.isValid
+        ? selection.start.clamp(0, text.length).toInt()
+        : text.length;
+    final end = selection.isValid
+        ? selection.end.clamp(start, text.length).toInt()
+        : text.length;
+
+    _engine.selectRange(start, end);
+    _engine.insertText(value);
+
+    if (value == '()' || value == '{}' || value == '[]') {
+      _engine.selectRange(start + 1, start + 1);
+    }
+
+    _editorFocusNode.requestFocus();
   }
 
   Widget _buildSearchPanel() {
@@ -268,13 +689,48 @@ class _EditorPageState extends State<EditorPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final activeFileName = _activePath?.split('/').last;
+
+    return PopScope<void>(
+      canPop: _allowPop,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop) unawaited(_handleExit());
+      },
+      child: Scaffold(
       backgroundColor: _backgroundColor,
       appBar: AppBar(
         backgroundColor: _backgroundColor,
         foregroundColor: Colors.white,
         elevation: 0,
+        title: activeFileName == null
+            ? const Text('MobIDE')
+            : Text(
+                activeFileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 16),
+              ),
         actions: [
+          if (widget.session != null)
+            IconButton(
+              tooltip: 'Project files',
+              onPressed: _isSwitchingFile ? null : _showProjectFiles,
+              icon: const Icon(Icons.folder_open_rounded),
+            ),
+          if (widget.session != null)
+            IconButton(
+              tooltip: 'Save file',
+              onPressed: _isSaving || _activePath == null
+                  ? null
+                  : _saveCurrentFile,
+              icon: _isSaving
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.save_rounded),
+            ),
           IconButton(
             tooltip: 'Find and Replace',
             onPressed: _toggleSearchPanel,
@@ -293,35 +749,55 @@ class _EditorPageState extends State<EditorPage> {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Comment / Uncomment lines',
-            onPressed: _toggleComment,
-            icon: const Icon(Icons.comment_outlined),
-          ),
           StreamBuilder<EditorHistoryState>(
-            stream: _engine.historyChanges,
-            initialData: _engine.historyState,
-            builder: (context, snapshot) {
-              final history = snapshot.data ?? _engine.historyState;
-
-              return Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: 'Undo',
-                    onPressed: history.canUndo ? _engine.undo : null,
-                    icon: const Icon(Icons.undo_rounded),
-                  ),
-                  IconButton(
-                    tooltip: 'Redo',
-                    onPressed: history.canRedo ? _engine.redo : null,
-                    icon: const Icon(Icons.redo_rounded),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
+              stream: _engine.historyChanges,
+              initialData: _engine.historyState,
+              builder: (context, snapshot) {
+                final history = snapshot.data ?? _engine.historyState;
+                return PopupMenuButton<String>(
+                  tooltip: 'Editor actions',
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: (action) {
+                    if (action == 'comment') {
+                      _toggleComment();
+                    } else if (action == 'undo') {
+                      _engine.undo();
+                    } else if (action == 'redo') {
+                      _engine.redo();
+                    }
+                  },
+                  itemBuilder: (context) => [
+                    const PopupMenuItem<String>(
+                      value: 'comment',
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.comment_outlined),
+                        title: Text('Comment / Uncomment'),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'undo',
+                      enabled: history.canUndo,
+                      child: const ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.undo_rounded),
+                        title: Text('Undo'),
+                      ),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'redo',
+                      enabled: history.canRedo,
+                      child: const ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: Icon(Icons.redo_rounded),
+                        title: Text('Redo'),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+            ],
       ),
       body: SafeArea(
         child: ColoredBox(
@@ -352,34 +828,9 @@ class _EditorPageState extends State<EditorPage> {
                               _problemsPanelWidth = width;
                             });
                           },
-                          editor: TextField(
+                          editor: CodeEditorSurface(
                             controller: _textController,
                             focusNode: _editorFocusNode,
-                            autofocus: true,
-                            expands: true,
-                            minLines: null,
-                            maxLines: null,
-                            keyboardType: TextInputType.multiline,
-                            textInputAction: TextInputAction.newline,
-                            textAlignVertical: TextAlignVertical.top,
-                            autocorrect: false,
-                            enableSuggestions: false,
-                            showCursor: true,
-                            cursorColor: _accentColor,
-                            style: const TextStyle(
-                              fontFamily: 'monospace',
-                              fontSize: 14,
-                              height: 1.6,
-                              color: _textColor,
-                            ),
-                            decoration: const InputDecoration(
-                              filled: true,
-                              fillColor: _editorColor,
-                              contentPadding: EdgeInsets.all(16),
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                            ),
                           ),
                           panel: ProblemsPanel(
                             diagnostics: _diagnostics,
@@ -387,40 +838,17 @@ class _EditorPageState extends State<EditorPage> {
                             onDiagnosticSelected: _selectDiagnostic,
                           ),
                         )
-                      : TextField(
+                      : CodeEditorSurface(
                           controller: _textController,
                           focusNode: _editorFocusNode,
-                          autofocus: true,
-                          expands: true,
-                          minLines: null,
-                          maxLines: null,
-                          keyboardType: TextInputType.multiline,
-                          textInputAction: TextInputAction.newline,
-                          textAlignVertical: TextAlignVertical.top,
-                          autocorrect: false,
-                          enableSuggestions: false,
-                          showCursor: true,
-                          cursorColor: _accentColor,
-                          style: const TextStyle(
-                            fontFamily: 'monospace',
-                            fontSize: 14,
-                            height: 1.6,
-                            color: _textColor,
-                          ),
-                          decoration: const InputDecoration(
-                            filled: true,
-                            fillColor: _editorColor,
-                            contentPadding: EdgeInsets.all(16),
-                            border: InputBorder.none,
-                            enabledBorder: InputBorder.none,
-                            focusedBorder: InputBorder.none,
-                          ),
                         ),
                 ),
+                ProgrammingKeyboard(onInsert: _insertKeyboardText),
               ],
             ),
           ),
         ),
+      ),
       ),
     );
   }

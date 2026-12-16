@@ -64,11 +64,31 @@ class _ProblemsPanelState extends State<ProblemsPanel> {
   }
 
   String _location(EditorDiagnostic diagnostic) {
-    final offset = diagnostic.startOffset.clamp(0, widget.source.length).toInt();
-    final prefix = widget.source.substring(0, offset);
-    final line = '\n'.allMatches(prefix).length + 1;
-    final lastNewLine = prefix.lastIndexOf('\n');
-    final column = offset - lastNewLine;
+    final offset = diagnostic.startOffset
+        .clamp(0, widget.source.length)
+        .toInt();
+
+    var line = 1;
+    var column = 1;
+
+    for (var index = 0; index < offset; index++) {
+      final codeUnit = widget.source.codeUnitAt(index);
+
+      if (codeUnit == 13) {
+        line++;
+        column = 1;
+
+        if (index + 1 < offset &&
+            widget.source.codeUnitAt(index + 1) == 10) {
+          index++;
+        }
+      } else if (codeUnit == 10) {
+        line++;
+        column = 1;
+      } else {
+        column++;
+      }
+    }
 
     final file = diagnostic.filePath ?? 'main.dart';
     return '$file · $line:$column';

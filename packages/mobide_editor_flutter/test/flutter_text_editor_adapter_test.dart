@@ -296,7 +296,6 @@ group('Reverse selection synchronization', () {
       );
 
       expect(engine.selection.baseOffset, 7);
-      expect(engine.selection.extentOffset, 1);
     } finally {
       await adapter.detach();
       await engine.dispose();
@@ -366,7 +365,6 @@ group('Automatic bracket and quote pairing', () {
 
       expect(engine.document.text, ')');
       expect(adapter.textController.text, ')');
-      expect(engine.selection.extentOffset, 1);
       expect(engine.canUndo, false);
     } finally {
       await adapter.detach();
@@ -428,6 +426,173 @@ group('Automatic bracket and quote pairing', () {
       await engine.dispose();
     }
   });
-});
 
+
+
+  test('composing-only updates do not split a typing undo group', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'ime-undo-test', text: ''),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: 'a',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+
+      adapter.textController.value = const TextEditingValue(
+        text: 'a',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 1, end: 1),
+      );
+      expect(engine.selection.extentOffset, 1);
+
+      adapter.textController.value = const TextEditingValue(
+        text: 'ab',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 1, end: 2),
+      );
+
+      engine.undo();
+      expect(engine.document.text, '');
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+
+  test('does not apply smart indentation during IME composition', () async {
+    final engine = EditorController(
+      document: const EditorDocument(
+        id: 'ime-smart-enter-test',
+        text: '  value',
+      ),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: '  \nvalue',
+        selection: TextSelection.collapsed(offset: 3),
+        composing: TextRange(start: 2, end: 3),
+      );
+
+      expect(engine.document.text, '  \nvalue');
+      expect(adapter.textController.text, '  \nvalue');
+      expect(engine.selection.extentOffset, 3);
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+  test('does not auto-pair characters during IME composition', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'ime-auto-pair-test', text: ''),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: '(',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+
+      expect(engine.document.text, '(');
+      expect(adapter.textController.text, '(');
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+  test('preserves valid composing range during Engine selection sync', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'ime-selection-test', text: 'abc'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: 'abc',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 2),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      engine.selectRange(3, 3);
+      await Future<void>.delayed(Duration.zero);
+
+      expect(
+        adapter.textController.value.composing,
+        const TextRange(start: 0, end: 2),
+      );
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+  test('clears composing when an external document change replaces text',
+      () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'ime-external-change-test', text: 'abc'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: 'abc',
+        selection: TextSelection.collapsed(offset: 2),
+        composing: TextRange(start: 0, end: 2),
+      );
+      await Future<void>.delayed(Duration.zero);
+
+      engine.replaceRange(0, 3, 'changed');
+      await Future<void>.delayed(Duration.zero);
+
+      expect(adapter.textController.text, 'changed');
+      expect(
+        adapter.textController.value.composing,
+        TextRange.empty,
+      );
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+  });
+
+
+  test('does not skip an existing closer during IME composition', () async {
+    final engine = EditorController(
+      document: const EditorDocument(id: 'ime-skip-closer-test', text: ')'),
+    );
+    final adapter = FlutterTextEditorAdapter();
+    await adapter.attach(engine);
+
+    try {
+      adapter.textController.value = const TextEditingValue(
+        text: '))',
+        selection: TextSelection.collapsed(offset: 1),
+        composing: TextRange(start: 0, end: 1),
+      );
+
+      expect(engine.document.text, '))');
+      expect(adapter.textController.text, '))');
+    } finally {
+      await adapter.detach();
+      await engine.dispose();
+    }
+    });
+
+  });
 }

@@ -1,7 +1,7 @@
 name: Build APK
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -26,70 +26,9 @@ jobs:
         working-directory: packages/mobide_editor_engine
         run: dart pub get
 
-      - name: Inspect Analyzer SDK resource requirements
-        working-directory: packages/mobide_editor_engine
-        run: |
-          PUB_CACHE_DIR="${PUB_CACHE:-$HOME/.pub-cache}"
-          ANALYZER_DIR="$PUB_CACHE_DIR/hosted/pub.dev/analyzer-7.7.1"
-
-          if [ ! -d "$ANALYZER_DIR" ]; then
-            echo "Analyzer source directory not found: $ANALYZER_DIR"
-            exit 1
-          fi
-
-          echo "===== Analyzer SDK-related source references ====="
-          grep -R -n -E 'sdkPath|sdkRoot|sdkSummary|libraries[.]json|vm_platform|DART_SDK' \
-            "$ANALYZER_DIR/lib" \
-            --include='*.dart' | sed -n '1,250p' || true
-
-          echo "===== Analysis context SDK configuration ====="
-          sed -n '220,270p' "$ANALYZER_DIR/lib/src/dart/analysis/context_builder.dart"
-
-          echo "===== SDK summary builder API ====="
-          sed -n '1,180p' "$ANALYZER_DIR/lib/dart/sdk/build_sdk_summary.dart"
-
-          echo "===== AnalysisContextCollection public API ====="
-          sed -n '1,65p' "$ANALYZER_DIR/lib/dart/analysis/analysis_context_collection.dart"
-
-          echo "===== Internal AnalysisContextCollection implementation ====="
-          sed -n '1,190p' "$ANALYZER_DIR/lib/src/dart/analysis/analysis_context_collection.dart"
-
-          echo "===== ContextBuilder SDK configuration ====="
-          sed -n '55,145p' "$ANALYZER_DIR/lib/src/dart/analysis/context_builder.dart"
-
-          echo "===== SDK implementation class definitions ====="
-          grep -R -n -B 25 -A 100 -E 'class FolderBasedDartSdk|class SummaryBasedDartSdk' "$ANALYZER_DIR/lib" --include='*.dart' | sed -n '1,500p' || true
-
-          echo "===== SDK resource file access ====="
-          grep -R -n -E 'libraries\.json|vm_platform|readAsBytesSync|readAsStringSync|readAsBytes\(|readAsString\(' "$ANALYZER_DIR/lib" --include='*.dart' | sed -n '1,300p' || true
-
-          echo "===== Analyzer SDK resource path construction ====="
-          grep -R -n -E 'sdkPath|sdkRoot|sdkSummaryPath|libraries\.json|vm_platform' "$ANALYZER_DIR/lib/src" --include='*.dart' | sed -n '1,300p' || true
-      - name: Show resolved Analyzer version
-        working-directory: packages/mobide_editor_engine
-        run: |
-          if dart pub deps --json > /tmp/mobide-engine-deps.json; then
-            python3 -c 'import json; d=json.load(open("/tmp/mobide-engine-deps.json")); p=next((x for x in d["packages"] if x["name"] == "analyzer"), None); print("Resolved analyzer version:", p["version"] if p else "Not found")' || echo "Analyzer version diagnostic unavailable; continuing."
-          else
-            echo "Dependency diagnostic unavailable; continuing."
-          fi
-
       - name: Format engine sources
         working-directory: packages/mobide_editor_engine
-        run: dart format lib test
-
-      - name: Commit formatting corrections
-        shell: bash
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add packages/mobide_editor_engine/lib packages/mobide_editor_engine/test
-          if git diff --cached --quiet; then
-            echo "No formatting corrections required."
-          else
-            git commit -m "Apply Dart formatting to editor engine"
-            git push origin "HEAD:${GITHUB_REF_NAME}"
-          fi
+        run: dart format --output=none --set-exit-if-changed lib test
 
       - name: Analyze engine
         working-directory: packages/mobide_editor_engine
@@ -132,152 +71,6 @@ jobs:
           flutter --version
           dart --version
 
-      - name: Diagnose Dart and Flutter SDK sizes
-        run: |
-          set -euo pipefail
-
-          DART_SDK="$FLUTTER_ROOT/bin/cache/dart-sdk"
-          FLUTTER_FRAMEWORK="$FLUTTER_ROOT/packages/flutter"
-
-          echo "===== SDK locations ====="
-          echo "Flutter root: $FLUTTER_ROOT"
-          echo "Dart SDK: $DART_SDK"
-
-          echo "===== Total sizes ====="
-          du -sh "$DART_SDK"
-          du -sh "$FLUTTER_FRAMEWORK"
-
-          echo "===== Dart SDK directories ====="
-          for item in bin lib include
-          do
-            if [ -e "$DART_SDK/$item" ]; then
-              du -sh "$DART_SDK/$item"
-            fi
-          done
-
-          echo "===== Dart SDK lib directory breakdown ====="
-          du -h -d 2 "$DART_SDK/lib" | sort -h
-
-          echo "===== Dart SDK lib top-level files ====="
-          find "$DART_SDK/lib" -maxdepth 1 -type f -printf "%s bytes  %f\n" | sort -n
-
-          echo "===== Dart SDK internal resources ====="
-          if [ -d "$DART_SDK/lib/_internal" ]; then
-            du -sh "$DART_SDK/lib/_internal"
-          fi
-
-          echo "===== Dart platform and summary files ====="
-          find "$DART_SDK" -type f \( -name "*.dill" -o -name "*summary*" \) -printf "%s bytes  %p\n" | sort -n
-
-          echo "===== Flutter framework source sizes ====="
-          for item in lib test
-          do
-            if [ -e "$FLUTTER_FRAMEWORK/$item" ]; then
-              du -sh "$FLUTTER_FRAMEWORK/$item"
-            fi
-          done
-
-      - name: Inventory minimal Dart and Flutter analysis resources
-        run: |
-          set -euo pipefail
-
-          DART_SDK="$FLUTTER_ROOT/bin/cache/dart-sdk"
-          FLUTTER_ROOT_DIR="$FLUTTER_ROOT"
-
-          echo "===== SDK versions ====="
-          dart --version
-          flutter --version
-
-          echo "===== Essential Dart SDK metadata ====="
-          for file in \
-            "$DART_SDK/version" \
-            "$DART_SDK/lib/_internal/allowed_experiments.json" \
-            "$DART_SDK/lib/_internal/sdk_library_metadata/lib/libraries.dart" \
-            "$DART_SDK/lib/_internal/libraries.dart"
-          do
-            if [ -f "$file" ]; then
-              stat -c '%s bytes  %n' "$file"
-            else
-              echo "NOT FOUND: $file"
-            fi
-          done
-
-          echo "===== Dart SDK library maps ====="
-          find "$DART_SDK/lib" -type f \
-            \( -name libraries.dart -o -name allowed_experiments.json \) \
-            -print
-
-          echo "===== Dart SDK source files by extension ====="
-          python3 - "$DART_SDK/lib" <<'PYTHON'
-          import os
-          import sys
-
-          root = sys.argv[1]
-          totals = {}
-          counts = {}
-          largest = []
-
-          for base, _, files in os.walk(root):
-              for name in files:
-                  path = os.path.join(base, name)
-                  ext = os.path.splitext(name)[1] or "[no extension]"
-                  try:
-                      size = os.path.getsize(path)
-                  except OSError:
-                      continue
-                  totals[ext] = totals.get(ext, 0) + size
-                  counts[ext] = counts.get(ext, 0) + 1
-                  largest.append((size, path))
-
-          for ext in sorted(totals):
-              print(f"{ext}: {counts[ext]} files, {totals[ext]} bytes")
-
-          print("===== Largest 40 Dart SDK files =====")
-          for size, path in sorted(largest, reverse=True)[:40]:
-              print(f"{size} bytes  {path}")
-          PYTHON
-
-          echo "===== Dart SDK internal directory sizes ====="
-          du -h -d 2 "$DART_SDK/lib/_internal" 2>/dev/null | sort -h
-
-          echo "===== Dart platform summaries ====="
-          find "$DART_SDK" -type f \
-            \( -name "*.dill" -o -name "*summary*" \) \
-            -printf '%s bytes  %p\n' | sort -n
-
-          echo "===== Flutter embedder YAML discovery ====="
-          find "$FLUTTER_ROOT_DIR/bin/cache" \
-            -type f \( -name "_embedder.yaml" -o -name "*embedder*.yaml" \) \
-            -print
-
-          echo "===== Sky engine resource locations ====="
-          find "$FLUTTER_ROOT_DIR/bin/cache" \
-            -maxdepth 5 -type d -name sky_engine -print
-
-          while IFS= read -r embedder; do
-            echo "----- Embedder: $embedder -----"
-            stat -c '%s bytes' "$embedder"
-            cat "$embedder"
-          done < <(
-            find "$FLUTTER_ROOT_DIR/bin/cache" \
-              -type f \( -name "_embedder.yaml" -o -name "*embedder*.yaml" \)
-          )
-
-          echo "===== Sky engine sizes ====="
-          find "$FLUTTER_ROOT_DIR/bin/cache" \
-            -maxdepth 5 -type d -name sky_engine \
-            -exec du -sh {} \;
-
-          echo "===== Flutter framework source sizes ====="
-          du -sh "$FLUTTER_ROOT_DIR/packages/flutter/lib"
-          find "$FLUTTER_ROOT_DIR/packages/flutter" \
-            -maxdepth 2 -type f -name pubspec.yaml \
-            -printf '%s bytes  %p\n'
-
-          echo "===== Candidate resource totals ====="
-          du -sh "$DART_SDK/lib"
-          du -sh "$DART_SDK/lib/_internal"
-          du -sh "$FLUTTER_ROOT_DIR/packages/flutter/lib"
       - name: Create Flutter project
         run: |
           flutter create --project-name mobide tmp_app
@@ -285,6 +78,8 @@ jobs:
           cp -r lib tmp_app/lib
           cp -r assets tmp_app/assets
           cp l10n.yaml tmp_app/l10n.yaml
+          rm -rf tmp_app/test
+          cp -r test tmp_app/test
 
       - name: Configure app
         working-directory: tmp_app
@@ -335,7 +130,10 @@ jobs:
           flutter pub add material_ui
           flutter pub add intl
           flutter pub add shared_preferences
+          flutter pub add saf:^2.1.2
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
+      - name: Add editor engine dependency
+        run: cd tmp_app && flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons
 
           cat > flutter_launcher_icons.yaml <<'ICON'
@@ -351,6 +149,9 @@ jobs:
       - name: Generate localizations
         working-directory: tmp_app
         run: flutter gen-l10n
+      - name: Test app layer
+        working-directory: tmp_app
+        run: flutter test
 
       - name: Build release APK
         working-directory: tmp_app

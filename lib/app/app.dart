@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../features/home/screens/home_page.dart';
 import '../features/onboarding/screens/language_selection_page.dart';
+import '../features/projects/application/saf_project_controller.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'app_theme.dart';
 import 'locale_controller.dart';
@@ -17,18 +18,22 @@ class MobIDEApp extends StatefulWidget {
 
 class _MobIDEAppState extends State<MobIDEApp> {
   late final LocaleController _localeController;
+  late final SafProjectController _projectController;
 
   @override
   void initState() {
     super.initState();
 
     _localeController = LocaleController();
+    _projectController = SafProjectController();
     unawaited(_localeController.initialize());
+    unawaited(_projectController.initialize());
   }
 
   @override
   void dispose() {
     _localeController.dispose();
+    _projectController.dispose();
     super.dispose();
   }
 
@@ -55,7 +60,10 @@ class _MobIDEAppState extends State<MobIDEApp> {
           home: !isInitialized
               ? const _StartupScreen()
               : _localeController.hasCompletedLanguageSelection
-                  ? HomePage(controller: _localeController)
+                  ? HomePage(
+    controller: _localeController,
+    projectController: _projectController,
+  )
                   : LanguageSelectionPage(
                       controller: _localeController,
                     ),

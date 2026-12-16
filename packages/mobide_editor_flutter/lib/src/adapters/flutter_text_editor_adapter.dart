@@ -76,8 +76,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
         previousValue,
         currentValue,
       );
-    } else if (currentValue.selection != previousValue.selection ||
-        currentValue.composing != previousValue.composing) {
+    } else if (currentValue.selection != previousValue.selection) {
       _applySelectionChange(engine, currentValue.selection);
     }
 
@@ -92,8 +91,10 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final oldText = previous.text;
     final newText = current.text;
     final oldSelection = previous.selection;
+    final isComposing =
+        current.composing.isValid && !current.composing.isCollapsed;
 
-    if (_isSingleNewLineInsertion(
+    if (!isComposing && _isSingleNewLineInsertion(
       oldText: oldText,
       newText: newText,
       oldSelection: oldSelection,
@@ -105,7 +106,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       return;
     }
 
-    if (_trySkipClosingCharacter(
+    if (!isComposing && _trySkipClosingCharacter(
       engine: engine,
       oldText: oldText,
       newText: newText,
@@ -150,7 +151,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final insertedEnd = newText.length - suffix;
     final insertedText = newText.substring(prefix, insertedEnd);
 
-    if (_tryHandleAutoPair(
+    if (!isComposing && _tryHandleAutoPair(
       engine: engine,
       oldText: oldText,
       newText: newText,
@@ -171,7 +172,8 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       _applySelectionChange(engine, oldSelection);
     }
 
-    final isEnter = insertedText == '\n' &&
+    final isEnter = !isComposing &&
+        insertedText == '\n' &&
         engine.selection.start == prefix &&
         engine.selection.end == removedEnd;
 
@@ -339,6 +341,20 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     return true;
   }
 
+  TextRange _validComposingRange(
+    TextEditingValue value,
+    String text,
+  ) {
+    final range = value.composing;
+    if (!range.isValid ||
+        range.start < 0 ||
+        range.end < range.start ||
+        range.end > text.length) {
+      return TextRange.empty;
+    }
+    return range;
+  }
+
   void _syncFromEngine(EditorController engine) {
     if (_isDetached) return;
 
@@ -348,6 +364,10 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
     final document = engine.document;
     final selection = engine.selection;
     final length = document.text.length;
+    final currentValue = controller.value;
+    final composing = currentValue.text == document.text
+        ? _validComposingRange(currentValue, document.text)
+        : TextRange.empty;
 
     _isSyncing = true;
     try {
@@ -357,6 +377,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
           baseOffset: selection.baseOffset.clamp(0, length).toInt(),
           extentOffset: selection.extentOffset.clamp(0, length).toInt(),
         ),
+        composing: composing,
       );
       _lastValue = controller.value;
     } finally {
@@ -484,7 +505,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
           baseOffset: base,
           extentOffset: extent,
         ),
-        composing: TextRange.empty,
+        composing: _validComposingRange(current, current.text),
       );
 
       _lastValue = textController.value;
