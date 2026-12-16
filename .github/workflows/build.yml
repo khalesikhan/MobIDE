@@ -53,7 +53,6 @@ jobs:
   build:
     needs: test-editor-engine
     runs-on: ubuntu-latest
-
     steps:
       - uses: actions/checkout@v4
 
@@ -84,7 +83,7 @@ jobs:
       - name: Configure app
         working-directory: tmp_app
         run: |
-          python3 - <<'PY'
+          python3 - <<'PYTHON'
           from pathlib import Path
           import re
 
@@ -124,7 +123,7 @@ jobs:
 
           content = content.replace(needle, replacement, 1)
           pubspec.write_text(content)
-          PY
+          PYTHON
 
           flutter pub add flutter_localizations --sdk=flutter
           flutter pub add material_ui
@@ -132,8 +131,7 @@ jobs:
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
-      - name: Add editor engine dependency
-        run: cd tmp_app && flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
+          flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons
 
           cat > flutter_launcher_icons.yaml <<'ICON'
@@ -149,6 +147,7 @@ jobs:
       - name: Generate localizations
         working-directory: tmp_app
         run: flutter gen-l10n
+
       - name: Test app layer
         working-directory: tmp_app
         run: flutter test
