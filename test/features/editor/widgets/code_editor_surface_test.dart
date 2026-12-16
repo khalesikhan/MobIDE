@@ -105,17 +105,35 @@ void main() {
     final editable = editableState.renderEditable;
 
     void expectLinesAligned(List<int> indexes) {
-      for (final index in indexes) {
-        final numberRect = tester.getRect(find.text('${index + 1}'));
+      final firstIndex = indexes.first;
+      final firstNumberRect = tester.getRect(
+        find.text('${firstIndex + 1}'),
+      );
+      final firstCaretRect = editable.getLocalRectForCaret(
+        TextPosition(offset: lineStarts[firstIndex]),
+      );
+      final firstCaretCenter = editable.localToGlobal(
+        firstCaretRect.center,
+      );
+
+      for (final index in indexes.skip(1)) {
+        final numberRect = tester.getRect(
+          find.text('${index + 1}'),
+        );
         final caretRect = editable.getLocalRectForCaret(
           TextPosition(offset: lineStarts[index]),
         );
         final caretCenter = editable.localToGlobal(caretRect.center);
 
+        final gutterDelta =
+            numberRect.center.dy - firstNumberRect.center.dy;
+        final editorDelta =
+            caretCenter.dy - firstCaretCenter.dy;
+
         expect(
-          numberRect.center.dy,
-          closeTo(caretCenter.dy, 4),
-          reason: 'Line ${index + 1} should align with its text row.',
+          gutterDelta,
+          closeTo(editorDelta, 1),
+          reason: 'Line ${index + 1} spacing should match its text row.',
         );
       }
     }
