@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/editor/widgets/code_editor_surface.dart';
 
@@ -10,7 +10,6 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -38,7 +37,6 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -71,7 +69,6 @@ void main() {
 
     Widget buildSurface(TextEditingController controller) {
       return MaterialApp(
-        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
@@ -116,7 +113,6 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
-        builder: (context, child) => Material(child: child!),
         home: Scaffold(
           body: CodeEditorSurface(
             controller: controller,
