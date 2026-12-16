@@ -13,7 +13,7 @@ class CodeEditorSurface extends StatefulWidget {
   final bool autofocus;
 
   static const double _fontSize = 14;
-  static const double _lineHeight = 1.6;
+  static const double _lineHeight = 22.0 / _fontSize;
   static const double _lineExtent = _fontSize * _lineHeight;
   static const StrutStyle _lineStrut = StrutStyle(
     fontFamily: 'monospace',
