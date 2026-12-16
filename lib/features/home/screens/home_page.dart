@@ -417,30 +417,12 @@ class HomePage extends StatelessWidget {
     );
   }
 
-  Future<void> _enterIde(BuildContext context) async {
-    final accessible = projectController.recentProjects
-        .where((project) => project.hasAccess)
-        .toList();
-
-    if (accessible.isNotEmpty) {
-      await _openProject(context, accessible.first);
-      return;
-    }
-
-    final project = await projectController.pickProject();
-    if (!context.mounted) return;
-
-    if (project == null) {
-      final message = projectController.errorMessage;
-      if (message != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
-        );
-      }
-      return;
-    }
-
-    await _openProject(context, project);
+  void _enterIde(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const EditorPage(),
+      ),
+    );
   }
 
   Future<void> _openProject(
