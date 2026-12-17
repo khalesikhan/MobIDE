@@ -107,6 +107,11 @@ jobs:
               "  uses-material-design: true",
               "  generate: true",
               "",
+              "flutter_icons:",
+              "  android: true",
+              "  ios: false",
+              '  image_path: "assets/images/mobide_app_icon.png"',
+              "",
               "  assets:",
               "    - assets/images/",
               "",
@@ -133,14 +138,6 @@ jobs:
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
           flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons
-
-          cat > flutter_launcher_icons.yaml <<'ICON'
-          flutter_launcher_icons:
-            android: true
-            ios: false
-            image_path: "assets/images/mobide_app_icon.png"
-            min_sdk_android: 21
-          ICON
 
           dart run flutter_launcher_icons:main
 
