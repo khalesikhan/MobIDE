@@ -88,7 +88,7 @@ class NewProjectLanguagePage extends StatelessWidget {
                           color: AppColors.orange,
                         )
                       else
-                        const Text(
+                        Text(
                           l10n.comingSoon,
                           style: TextStyle(
                             color: AppColors.muted,

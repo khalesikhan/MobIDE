@@ -418,6 +418,7 @@ class HomePage extends StatelessWidget {
 
 
   Future<void> _startNewProject(BuildContext context) async {
+    final l10n = AppLocalizations.of(context)!;
     final nameController = TextEditingController();
     SafWorkspaceEntry? selectedLocation;
 
