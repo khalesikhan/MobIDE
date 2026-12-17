@@ -107,10 +107,11 @@ jobs:
               "  uses-material-design: true",
               "  generate: true",
               "",
-              "flutter_icons:",
+              "flutter_launcher_icons:",
               "  android: true",
               "  ios: false",
               '  image_path: "assets/images/mobide_app_icon.png"',
+              "  min_sdk_android: 21",
               "",
               "  assets:",
               "    - assets/images/",
@@ -137,9 +138,9 @@ jobs:
           flutter pub add saf:^2.1.2
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
           flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
-          flutter pub add --dev flutter_launcher_icons
+          flutter pub add --dev flutter_launcher_icons:^0.14.4
 
-          dart run flutter_launcher_icons:main
+          dart run flutter_launcher_icons
 
       - name: Generate localizations
         working-directory: tmp_app
