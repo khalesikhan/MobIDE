@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobide_editor_flutter/mobide_editor_flutter.dart';
 
+import '../../../l10n/generated/app_localizations.dart';
+
 import '../../projects/application/saf_project_session.dart';
 import '../utils/project_file_support.dart';
 import '../widgets/project_file_browser.dart';
@@ -370,26 +372,26 @@ class _EditorPageState extends State<EditorPage> {
         return;
       }
 
+      final l10n = AppLocalizations.of(context)!;
+
       final choice = await showDialog<String>(
         context: context,
         barrierDismissible: false,
         builder: (dialogContext) => AlertDialog(
-          title: const Text('Unsaved changes'),
-          content: const Text(
-            'Some project files have unsaved changes.',
-          ),
+          title: Text(l10n.unsavedChangesTitle),
+          content: Text(l10n.unsavedChangesMessage),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, 'cancel'),
-              child: const Text('Continue editing'),
+              child: Text(l10n.continueEditing),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, 'discard'),
-              child: const Text('Discard changes'),
+              child: Text(l10n.discardChanges),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(dialogContext, 'save'),
-              child: const Text('Save and exit'),
+              child: Text(l10n.saveAndExit),
             ),
           ],
         ),

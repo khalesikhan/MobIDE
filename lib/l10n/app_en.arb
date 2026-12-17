@@ -26,5 +26,10 @@
   "noFolderSelected": "No folder selected",
   "continueLabel": "Continue",
   "cancel": "Cancel",
-  "comingSoon": "Coming soon"
+  "comingSoon": "Coming soon",
+  "unsavedChangesTitle": "Unsaved changes",
+  "unsavedChangesMessage": "Some project files have unsaved changes.",
+  "continueEditing": "Continue editing",
+  "discardChanges": "Discard changes",
+  "saveAndExit": "Save and exit"
 }

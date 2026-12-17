@@ -26,5 +26,10 @@
   "noFolderSelected": "هیچ پوشه‌ای انتخاب نشده است",
   "continueLabel": "ادامه",
   "cancel": "انصراف",
-  "comingSoon": "به‌زودی"
+  "comingSoon": "به‌زودی",
+  "unsavedChangesTitle": "تغییرات ذخیره‌نشده",
+  "unsavedChangesMessage": "بعضی از فایل‌های پروژه تغییرات ذخیره‌نشده دارند.",
+  "continueEditing": "ادامه ویرایش",
+  "discardChanges": "صرف‌نظر از تغییرات",
+  "saveAndExit": "ذخیره و خروج"
 }
