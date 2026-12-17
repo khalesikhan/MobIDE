@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'saf_workspace_gateway.dart';
 import 'saf_workspace_file_system.dart';
+import '../application/project_language.dart';
 
 class SafProjectRecord {
   const SafProjectRecord({
@@ -108,6 +109,104 @@ class SafProjectRepository {
     }
 
     return List<SafProjectRecord>.unmodifiable(result);
+  }
+
+  Future<SafWorkspaceEntry?> pickProjectLocation() async {
+    final directory = await _gateway.pickDirectory();
+    if (directory == null) return null;
+
+    if (!directory.isDirectory) {
+      throw StateError('The selected location is not a folder.');
+    }
+
+    final hasAccess = await _gateway.hasPersistedAccess(directory.uri);
+    if (!hasAccess) {
+      throw StateError(
+        'The selected project folder has no persisted read/write access.',
+      );
+    }
+
+    return directory;
+  }
+
+  Future<SafProjectRecord> createProject({
+    required String name,
+    required SafWorkspaceEntry location,
+    required String languageId,
+  }) async {
+    final projectName = name.trim();
+
+    if (projectName.isEmpty ||
+        projectName == '.' ||
+        projectName == '..' ||
+        projectName.length > 50 ||
+        projectName.contains('/') ||
+        projectName.contains(String.fromCharCode(92)) ||
+        RegExp(r'[\x00-\x1F]').hasMatch(projectName)) {
+      throw ArgumentError.value(name, 'name', 'Invalid project name.');
+    }
+
+    if (!location.isDirectory) {
+      throw ArgumentError.value(location, 'location', 'A folder is required.');
+    }
+
+    final language = ProjectLanguageRegistry.find(languageId);
+    if (language == null || !language.isEnabled) {
+      throw StateError('This programming language is not available yet.');
+    }
+
+    final hasAccess = await _gateway.hasPersistedAccess(location.uri);
+    if (!hasAccess) {
+      throw StateError('The selected project folder is no longer accessible.');
+    }
+
+    final existing = await _gateway.child(
+      location.uri,
+      [language.initialFileName],
+    );
+
+    if (existing != null) {
+      throw StateError(
+        'The initial file already exists: ${language.initialFileName}',
+      );
+    }
+
+    final created = await _gateway.createText(
+      location.uri,
+      language.initialFileName,
+      language.initialContent,
+    );
+
+    if (created.isDirectory ||
+        created.name != language.initialFileName) {
+      try {
+        await _gateway.delete(created.uri);
+      } catch (_) {}
+      throw StateError('The initial project file was not created correctly.');
+    }
+
+    try {
+      final record = SafProjectRecord(
+        name: projectName,
+        uri: location.uri,
+        lastOpenedAt: DateTime.now(),
+        hasAccess: true,
+      );
+
+      final records = await _readRecords();
+      records.removeWhere((item) => item.uri == record.uri);
+      records.insert(0, record);
+
+      await _writeRecords(records.take(_maximumRecentProjects).toList());
+      return record;
+    } catch (error, stackTrace) {
+      try {
+        await _gateway.delete(created.uri);
+      } catch (_) {
+        // Preserve the original persistence error.
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
   Future<SafProjectRecord?> pickAndRememberProject() async {

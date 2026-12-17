@@ -42,6 +42,12 @@ abstract interface class SafWorkspaceGateway {
     String content,
   );
 
+  Future<SafWorkspaceEntry> createText(
+    String directoryUri,
+    String fileName,
+    String content,
+  );
+
   Future<void> delete(String uri);
 }
 
@@ -130,6 +136,41 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
       'text/plain',
       bytes,
       overwrite: true,
+    );
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createText(
+    String directoryUri,
+    String fileName,
+    String content,
+  ) async {
+    final existing = await _saf.child(directoryUri, [fileName]);
+    if (existing != null) {
+      throw StateError('File already exists: $fileName');
+    }
+
+    final bytes = Uint8List.fromList(utf8.encode(content));
+    final created = await _saf.writeFileBytes(
+      directoryUri,
+      fileName,
+      'text/plain',
+      bytes,
+      overwrite: false,
+    );
+
+    if (created.name != fileName) {
+      await _saf.delete(created.uri);
+      throw StateError(
+        'The storage provider changed the requested file name.',
+      );
+    }
+
+    return SafWorkspaceEntry(
+      uri: created.uri,
+      name: created.name,
+      isDirectory: false,
+      relativePath: fileName,
     );
   }
 

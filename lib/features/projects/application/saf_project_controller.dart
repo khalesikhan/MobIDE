@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/saf_project_repository.dart';
+import '../data/saf_workspace_gateway.dart';
 import 'saf_project_session.dart';
 
 class SafProjectController extends ChangeNotifier {
@@ -12,12 +13,14 @@ class SafProjectController extends ChangeNotifier {
   List<SafProjectRecord> _recentProjects = const [];
   bool _isLoading = false;
   bool _isPickingProject = false;
+  bool _isCreatingProject = false;
   bool _isDisposed = false;
   String? _errorMessage;
 
   List<SafProjectRecord> get recentProjects => _recentProjects;
   bool get isLoading => _isLoading;
   bool get isPickingProject => _isPickingProject;
+  bool get isCreatingProject => _isCreatingProject;
   String? get errorMessage => _errorMessage;
 
   Future<void> initialize() async {
@@ -59,6 +62,52 @@ class SafProjectController extends ChangeNotifier {
     }
   }
 
+
+  Future<SafWorkspaceEntry?> pickProjectLocation() async {
+    if (_isPickingProject || _isCreatingProject) return null;
+
+    _isPickingProject = true;
+    _errorMessage = null;
+    _notifyIfAlive();
+
+    try {
+      return await _repository.pickProjectLocation();
+    } catch (error) {
+      _errorMessage = error.toString();
+      return null;
+    } finally {
+      _isPickingProject = false;
+      _notifyIfAlive();
+    }
+  }
+
+  Future<SafProjectRecord?> createProject({
+    required String name,
+    required SafWorkspaceEntry location,
+    required String languageId,
+  }) async {
+    if (_isCreatingProject || _isPickingProject) return null;
+
+    _isCreatingProject = true;
+    _errorMessage = null;
+    _notifyIfAlive();
+
+    try {
+      final project = await _repository.createProject(
+        name: name,
+        location: location,
+        languageId: languageId,
+      );
+      _recentProjects = await _repository.loadRecentProjects();
+      return project;
+    } catch (error) {
+      _errorMessage = error.toString();
+      return null;
+    } finally {
+      _isCreatingProject = false;
+      _notifyIfAlive();
+    }
+  }
 
   Future<SafProjectSession> openProject(SafProjectRecord project) async {
     final workspace = await _repository.openWorkspace(project);

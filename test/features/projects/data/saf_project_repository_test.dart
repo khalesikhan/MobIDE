@@ -16,6 +16,100 @@ void main() {
     );
   });
 
+  test('selecting a location does not remember a project', () async {
+    final location = await repository.pickProjectLocation();
+
+    expect(location, isNotNull);
+    expect(await repository.loadRecentProjects(), isEmpty);
+  });
+
+  test('creates Dart main.dart and remembers the entered project name',
+      () async {
+    final location = await repository.pickProjectLocation();
+
+    final record = await repository.createProject(
+      name: '  My Dart App  ',
+      location: location!,
+      languageId: 'dart',
+    );
+
+    expect(record.name, 'My Dart App');
+    expect(gateway.createdFiles['content://mobide/project/main.dart'],
+        contains("void main()"));
+    expect((await repository.loadRecentProjects()).single.name, 'My Dart App');
+  });
+
+  test('does not overwrite an existing main.dart', () async {
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'existing';
+
+    final location = await repository.pickProjectLocation();
+
+    await expectLater(
+      repository.createProject(
+        name: 'Existing',
+        location: location!,
+        languageId: 'dart',
+      ),
+      throwsStateError,
+    );
+
+    expect(
+      gateway.createdFiles['content://mobide/project/main.dart'],
+      'existing',
+    );
+    expect(await repository.loadRecentProjects(), isEmpty);
+  });
+
+  test('rejects disabled languages', () async {
+    final location = await repository.pickProjectLocation();
+
+    await expectLater(
+      repository.createProject(
+        name: 'Python Project',
+        location: location!,
+        languageId: 'python',
+      ),
+      throwsStateError,
+    );
+
+    expect(gateway.createdFiles, isEmpty);
+    expect(await repository.loadRecentProjects(), isEmpty);
+  });
+
+  test('rejects invalid project names', () async {
+    final location = await repository.pickProjectLocation();
+
+    for (final name in ['', '   ', '.', '..', 'bad/name', r'bad\name']) {
+      await expectLater(
+        repository.createProject(
+          name: name,
+          location: location!,
+          languageId: 'dart',
+        ),
+        throwsArgumentError,
+      );
+    }
+
+    expect(gateway.createdFiles, isEmpty);
+  });
+
+  test('removes the newly created file if recent-project storage fails',
+      () async {
+    preferences.failWrites = true;
+    final location = await repository.pickProjectLocation();
+
+    await expectLater(
+      repository.createProject(
+        name: 'Rollback Test',
+        location: location!,
+        languageId: 'dart',
+      ),
+      throwsStateError,
+    );
+
+    expect(gateway.createdFiles, isEmpty);
+  });
+
   test('returns null when the user cancels folder selection', () async {
     gateway.selectedDirectory = null;
 
@@ -141,12 +235,24 @@ class _FakeGateway implements SafWorkspaceGateway {
   @override
   Stream<SafWorkspaceEntry> walk(String rootUri) async* {}
 
+  final Map<String, String> createdFiles = {};
+
   @override
   Future<SafWorkspaceEntry?> child(
     String rootUri,
     List<String> pathSegments,
-  ) async =>
-      null;
+  ) async {
+    final fileName = pathSegments.join('/');
+    final content = createdFiles['$rootUri/$fileName'];
+    if (content == null) return null;
+
+    return SafWorkspaceEntry(
+      uri: '$rootUri/$fileName',
+      name: pathSegments.last,
+      isDirectory: false,
+      relativePath: fileName,
+    );
+  }
 
   @override
   Future<String> ensureDirectory(
@@ -166,17 +272,41 @@ class _FakeGateway implements SafWorkspaceGateway {
   ) async {}
 
   @override
-  Future<void> delete(String uri) async {}
+  Future<SafWorkspaceEntry> createText(
+    String directoryUri,
+    String fileName,
+    String content,
+  ) async {
+    final uri = '$directoryUri/$fileName';
+    if (createdFiles.containsKey(uri)) {
+      throw StateError('File already exists: $fileName');
+    }
+    createdFiles[uri] = content;
+
+    return SafWorkspaceEntry(
+      uri: uri,
+      name: fileName,
+      isDirectory: false,
+      relativePath: fileName,
+    );
+  }
+
+  @override
+  Future<void> delete(String uri) async {
+    createdFiles.remove(uri);
+  }
 }
 
 class _MemoryPreferences implements SafProjectPreferences {
   final Map<String, String> values = {};
+  bool failWrites = false;
 
   @override
   Future<String?> getString(String key) async => values[key];
 
   @override
   Future<void> setString(String key, String value) async {
+    if (failWrites) throw StateError('Simulated storage failure.');
     values[key] = value;
   }
 }

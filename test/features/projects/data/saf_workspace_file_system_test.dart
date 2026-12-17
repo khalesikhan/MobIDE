@@ -166,6 +166,28 @@ class _FakeSafWorkspaceGateway implements SafWorkspaceGateway {
   }
 
   @override
+  Future<SafWorkspaceEntry> createText(
+    String directoryUri,
+    String fileName,
+    String content,
+  ) async {
+    final directory = _pathFor(directoryUri);
+    final path = directory.isEmpty ? fileName : '$directory/$fileName';
+
+    if (files.containsKey(path)) {
+      throw StateError('File already exists: $fileName');
+    }
+
+    files[path] = content;
+    return SafWorkspaceEntry(
+      uri: _uriFor(path),
+      name: fileName,
+      isDirectory: false,
+      relativePath: path,
+    );
+  }
+
+  @override
   Future<void> delete(String uri) async {
     files.remove(_pathFor(uri));
   }
