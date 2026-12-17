@@ -165,7 +165,7 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
     final created = await _saf.writeFileBytes(
       directoryUri,
       fileName,
-      'text/plain',
+      'application/octet-stream',
       bytes,
       overwrite: false,
     );
