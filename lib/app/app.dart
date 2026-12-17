@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../features/home/screens/home_page.dart';
 import '../features/onboarding/screens/language_selection_page.dart';
@@ -56,9 +55,7 @@ class _MobIDEAppState extends State<MobIDEApp> {
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
             AppLocalizations.delegate,
-            GlobalMaterialLocalizations.delegate,
-            GlobalWidgetsLocalizations.delegate,
-            GlobalCupertinoLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
           ],
           home: !isInitialized
               ? const _StartupScreen()
