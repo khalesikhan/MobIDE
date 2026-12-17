@@ -7,6 +7,9 @@ import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
 import '../../editor/utils/project_file_support.dart';
 import '../../projects/application/saf_project_controller.dart';
+import '../../projects/application/project_language.dart';
+import '../../projects/data/saf_workspace_gateway.dart';
+import '../../projects/presentation/new_project_language_page.dart';
 import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
 import '../../settings/screens/settings_page.dart';
@@ -404,17 +407,221 @@ class HomePage extends StatelessWidget {
     AppLocalizations l10n,
   ) {
     return TextButton.icon(
-      onPressed: () async {
-        final project = await projectController.pickProject();
-        if (!context.mounted || project == null) return;
-        await _openProject(context, project);
-      },
+      onPressed: () => _startNewProject(context),
       icon: const Icon(Icons.add, color: AppColors.orange),
       label: Text(
         l10n.newProject,
         style: const TextStyle(color: AppColors.orange),
       ),
     );
+  }
+
+
+  Future<void> _startNewProject(BuildContext context) async {
+    final nameController = TextEditingController();
+    SafWorkspaceEntry? selectedLocation;
+
+    _NewProjectDetails? details;
+
+    try {
+      details = await showDialog<_NewProjectDetails>(
+        context: context,
+        builder: (dialogContext) {
+          return StatefulBuilder(
+            builder: (context, setDialogState) {
+              final canContinue =
+                  nameController.text.trim().isNotEmpty &&
+                  selectedLocation != null;
+
+              return AlertDialog(
+                title: const Text('New project'),
+                content: SizedBox(
+                  width: 420,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      TextField(
+                        controller: nameController,
+                        autofocus: true,
+                        textCapitalization: TextCapitalization.words,
+                        decoration: const InputDecoration(
+                          labelText: 'Project name',
+                          hintText: 'Enter project name',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      const SizedBox(height: 18),
+                      const Text(
+                        'Project location',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.panel,
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                selectedLocation == null
+                                    ? 'No folder selected'
+                                    : selectedLocation!.name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton(
+                            tooltip: 'Choose folder',
+                            onPressed: () async {
+                              final location =
+                                  await projectController.pickProjectLocation();
+
+                              if (!dialogContext.mounted) return;
+
+                              if (location != null) {
+                                setDialogState(() {
+                                  selectedLocation = location;
+                                });
+                              } else if (projectController.errorMessage != null) {
+                                ScaffoldMessenger.of(dialogContext).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      projectController.errorMessage!,
+                                    ),
+                                  ),
+                                );
+                              }
+                            },
+                            icon: const Icon(
+                              Icons.more_horiz_rounded,
+                              color: AppColors.orange,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (selectedLocation != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          selectedLocation!.uri,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 11,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(dialogContext),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: canContinue
+                        ? () {
+                            Navigator.pop(
+                              dialogContext,
+                              _NewProjectDetails(
+                                name: nameController.text.trim(),
+                                location: selectedLocation!,
+                              ),
+                            );
+                          }
+                        : null,
+                    child: const Text('Continue'),
+                  ),
+                ],
+              );
+            },
+          );
+        },
+      );
+    } finally {
+      nameController.dispose();
+    }
+
+    if (!context.mounted || details == null) return;
+
+    final languageId = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (_) => const NewProjectLanguagePage(),
+      ),
+    );
+
+    if (!context.mounted || languageId == null) return;
+
+    final language = ProjectLanguageRegistry.find(languageId);
+    if (language == null || !language.isEnabled) return;
+
+    final project = await projectController.createProject(
+      name: details.name,
+      location: details.location,
+      languageId: language.id,
+    );
+
+    if (!context.mounted) return;
+
+    if (project == null) {
+      final message = projectController.errorMessage ??
+          'Unable to create the project.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+      return;
+    }
+
+    await _openCreatedProject(context, project, language);
+  }
+
+  Future<void> _openCreatedProject(
+    BuildContext context,
+    SafProjectRecord project,
+    ProjectLanguage language,
+  ) async {
+    SafProjectSession? session;
+    var ownershipTransferred = false;
+
+    try {
+      session = await projectController.openProject(project);
+      final document = await session.openFile(language.initialFileName);
+
+      if (!context.mounted) return;
+
+      final navigation = Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => EditorPage(
+            session: session!,
+            initialPath: language.initialFileName,
+            initialDocument: document,
+          ),
+        ),
+      );
+
+      ownershipTransferred = true;
+      await navigation;
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Project created, but could not open it: $error'),
+          ),
+        );
+      }
+    } finally {
+      if (!ownershipTransferred && session != null) {
+        session.close(discardChanges: true);
+      }
+    }
   }
 
   void _enterIde(BuildContext context) {
@@ -491,4 +698,15 @@ class HomePage extends StatelessWidget {
     }
   }
 
+}
+
+
+class _NewProjectDetails {
+  const _NewProjectDetails({
+    required this.name,
+    required this.location,
+  });
+
+  final String name;
+  final SafWorkspaceEntry location;
 }
