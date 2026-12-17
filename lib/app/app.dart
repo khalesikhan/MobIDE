@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/material.dart';
 
 import '../features/home/screens/home_page.dart';
 import '../features/onboarding/screens/language_selection_page.dart';
@@ -61,9 +61,9 @@ class _MobIDEAppState extends State<MobIDEApp> {
               ? const _StartupScreen()
               : _localeController.hasCompletedLanguageSelection
                   ? HomePage(
-    controller: _localeController,
-    projectController: _projectController,
-  )
+                      controller: _localeController,
+                      projectController: _projectController,
+                    )
                   : LanguageSelectionPage(
                       controller: _localeController,
                     ),
