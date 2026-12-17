@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/constants/app_colors.dart';
+import '../../../l10n/generated/app_localizations.dart';
 import '../application/project_language.dart';
 
 class NewProjectLanguagePage extends StatelessWidget {
@@ -8,11 +9,12 @@ class NewProjectLanguagePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final languages = ProjectLanguageRegistry.languages;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Select language'),
+        title: Text(l10n.programmingLanguages),
       ),
       body: ListView.separated(
         padding: const EdgeInsets.all(16),
@@ -87,7 +89,7 @@ class NewProjectLanguagePage extends StatelessWidget {
                         )
                       else
                         const Text(
-                          'Coming soon',
+                          l10n.comingSoon,
                           style: TextStyle(
                             color: AppColors.muted,
                             fontSize: 11,

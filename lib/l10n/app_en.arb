@@ -18,5 +18,13 @@
   "persianLanguage": "Persian",
   "englishLanguage": "English",
   "saveChanges": "Save changes",
-  "languageSaveFailed": "Could not save language. Please try again."
+  "languageSaveFailed": "Could not save language. Please try again.",
+  "projectName": "Project name",
+  "enterProjectName": "Enter project name",
+  "projectLocation": "Project location",
+  "chooseFolder": "Choose folder",
+  "noFolderSelected": "No folder selected",
+  "continueLabel": "Continue",
+  "cancel": "Cancel",
+  "comingSoon": "Coming soon"
 }

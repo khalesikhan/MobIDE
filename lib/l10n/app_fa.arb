@@ -18,5 +18,13 @@
   "persianLanguage": "فارسی",
   "englishLanguage": "انگلیسی",
   "saveChanges": "ذخیره تغییرات",
-  "languageSaveFailed": "ذخیره زبان انجام نشد. دوباره تلاش کنید."
+  "languageSaveFailed": "ذخیره زبان انجام نشد. دوباره تلاش کنید.",
+  "projectName": "نام پروژه",
+  "enterProjectName": "نام پروژه را وارد کنید",
+  "projectLocation": "محل پروژه",
+  "chooseFolder": "انتخاب پوشه",
+  "noFolderSelected": "هیچ پوشه‌ای انتخاب نشده است",
+  "continueLabel": "ادامه",
+  "cancel": "انصراف",
+  "comingSoon": "به‌زودی"
 }

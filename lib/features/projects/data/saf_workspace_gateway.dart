@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:saf/saf.dart';
 
+import 'saf_tree_access.dart';
+
 class SafWorkspaceEntry {
   const SafWorkspaceEntry({
     required this.uri,
@@ -51,6 +53,7 @@ abstract interface class SafWorkspaceGateway {
   Future<void> delete(String uri);
 }
 
+
 class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
   PluginSafWorkspaceGateway({Saf? saf}) : _saf = saf ?? Saf();
 
@@ -58,7 +61,10 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
 
   @override
   Future<SafWorkspaceEntry?> pickDirectory() async {
-    final directory = await _saf.pickDirectory();
+    final directory = await _saf.pickDirectory(
+      persistablePermission: true,
+      writePermission: true,
+    );
     if (directory == null) return null;
 
     return SafWorkspaceEntry(
@@ -74,7 +80,12 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
     final permissions = await _saf.persistedPermissions();
     return permissions.any(
       (permission) =>
-          permission.uri == uri && permission.read && permission.write,
+          hasPersistedSafTreeAccess(
+            grantUri: permission.uri,
+            selectedUri: uri,
+            canRead: permission.read,
+            canWrite: permission.write,
+          ),
     );
   }
 

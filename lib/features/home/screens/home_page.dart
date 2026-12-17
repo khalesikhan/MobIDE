@@ -434,7 +434,7 @@ class HomePage extends StatelessWidget {
                   selectedLocation != null;
 
               return AlertDialog(
-                title: const Text('New project'),
+                title: Text(l10n.newProject),
                 content: SizedBox(
                   width: 420,
                   child: Column(
@@ -445,16 +445,16 @@ class HomePage extends StatelessWidget {
                         controller: nameController,
                         autofocus: true,
                         textCapitalization: TextCapitalization.words,
-                        decoration: const InputDecoration(
-                          labelText: 'Project name',
-                          hintText: 'Enter project name',
+                        decoration: InputDecoration(
+                          labelText: l10n.projectName,
+                          hintText: l10n.enterProjectName,
                           border: OutlineInputBorder(),
                         ),
                         onChanged: (_) => setDialogState(() {}),
                       ),
                       const SizedBox(height: 18),
-                      const Text(
-                        'Project location',
+                      Text(
+                        l10n.projectLocation,
                         style: TextStyle(fontWeight: FontWeight.w600),
                       ),
                       const SizedBox(height: 8),
@@ -469,7 +469,7 @@ class HomePage extends StatelessWidget {
                               ),
                               child: Text(
                                 selectedLocation == null
-                                    ? 'No folder selected'
+                                    ? l10n.noFolderSelected
                                     : selectedLocation!.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -478,7 +478,7 @@ class HomePage extends StatelessWidget {
                           ),
                           const SizedBox(width: 8),
                           IconButton(
-                            tooltip: 'Choose folder',
+                            tooltip: l10n.chooseFolder,
                             onPressed: () async {
                               final location =
                                   await projectController.pickProjectLocation();
@@ -524,7 +524,7 @@ class HomePage extends StatelessWidget {
                 actions: [
                   TextButton(
                     onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('Cancel'),
+                    child: Text(l10n.cancel),
                   ),
                   FilledButton(
                     onPressed: canContinue
@@ -538,7 +538,7 @@ class HomePage extends StatelessWidget {
                             );
                           }
                         : null,
-                    child: const Text('Continue'),
+                    child: Text(l10n.continueLabel),
                   ),
                 ],
               );
