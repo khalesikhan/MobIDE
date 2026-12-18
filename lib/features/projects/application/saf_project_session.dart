@@ -25,7 +25,7 @@ class SafProjectSession {
 
   Stream<Map<String, String>> get pathChanges => _pathChanges.stream;
 
-  Future<List<WorkspaceFile>> listFiles() {
+  Future<List<WorkspaceFile>> listFiles() async {
     _ensureOpen();
     return workspace.listFiles();
   }
