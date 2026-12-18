@@ -79,6 +79,11 @@ class SharedPreferencesSafProjectPreferences
   }
 }
 
+enum ProjectDeletionResult {
+  deleted,
+  deletedButRecentCleanupFailed,
+}
+
 class SafProjectRepository {
   SafProjectRepository({
     SafWorkspaceGateway? gateway,
@@ -265,6 +270,139 @@ class SafProjectRepository {
         gateway: _gateway,
       ),
     );
+  }
+
+
+  String _validateProjectName(String value) {
+    final name = value.trim();
+    if (name.isEmpty ||
+        name == '.' ||
+        name == '..' ||
+        name.length > 50 ||
+        name.contains('/') ||
+        name.contains(String.fromCharCode(92)) ||
+        RegExp(r'[\x00-\x1F]').hasMatch(name)) {
+      throw ArgumentError.value(value, 'name', 'Invalid project name.');
+    }
+    return name;
+  }
+
+  Future<void> updateProjectInfo(String uri, String newName) async {
+    final name = _validateProjectName(newName);
+    final records = await _readRecords();
+    final index = records.indexWhere((record) => record.uri == uri);
+    if (index < 0) {
+      throw StateError('The project is no longer in recent projects.');
+    }
+
+    final current = records[index];
+    records[index] = SafProjectRecord(
+      name: name,
+      uri: current.uri,
+      lastOpenedAt: current.lastOpenedAt,
+      hasAccess: current.hasAccess,
+    );
+    await _writeRecords(records);
+  }
+
+  Future<void> renameProject(String uri, String newName) async {
+    final name = _validateProjectName(newName);
+    final gateway = _gateway;
+    if (gateway is! SafFileManagerGateway) {
+      throw UnsupportedError('Project folder rename is not supported.');
+    }
+
+    final records = await _readRecords();
+    final index = records.indexWhere((record) => record.uri == uri);
+    if (index < 0) {
+      throw StateError('The project is no longer in recent projects.');
+    }
+    if (!await gateway.hasPersistedAccess(uri)) {
+      throw StateError('Access to the project folder is unavailable.');
+    }
+
+    final current = records[index];
+    final original = await gateway.stat(uri);
+    if (original == null || !original.isDirectory) {
+      throw StateError('The project folder is unavailable.');
+    }
+    if (original.name == name) return;
+
+    final renamed = await gateway.rename(uri, name);
+    if (!renamed.isDirectory || renamed.name != name) {
+      try {
+        await gateway.rename(renamed.uri, original.name);
+      } catch (recoveryError) {
+        throw StateError(
+          'The folder could not be restored after an unexpected rename: $recoveryError',
+        );
+      }
+      throw StateError('The storage provider did not apply the requested name.');
+    }
+
+    records[index] = SafProjectRecord(
+      name: name,
+      uri: renamed.uri,
+      lastOpenedAt: current.lastOpenedAt,
+      hasAccess: true,
+    );
+
+    try {
+      await _writeRecords(records);
+    } catch (error, stackTrace) {
+      try {
+        final restored = await gateway.rename(renamed.uri, original.name);
+        if (!restored.isDirectory || restored.name != original.name) {
+          throw StateError('The original folder name was not restored.');
+        }
+      } catch (recoveryError) {
+        throw StateError(
+          'Saving the renamed project failed ($error); restoring the folder also failed ($recoveryError).',
+        );
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  Future<ProjectDeletionResult> deleteProject(String uri) async {
+    final gateway = _gateway;
+    if (gateway is! SafFileManagerGateway) {
+      throw UnsupportedError('Project folder deletion is not supported.');
+    }
+
+    final records = await _readRecords();
+    if (!records.any((record) => record.uri == uri)) {
+      throw StateError('The project is no longer in recent projects.');
+    }
+    if (!await gateway.hasPersistedAccess(uri)) {
+      throw StateError('Access to the project folder is unavailable.');
+    }
+
+    final root = await gateway.stat(uri);
+    if (root == null || !root.isDirectory) {
+      throw StateError('The project folder is unavailable.');
+    }
+
+    Future<void> deleteRecursively(SafWorkspaceEntry entry) async {
+      if (entry.isDirectory) {
+        final children = await gateway.listChildren(entry.uri);
+        for (final child in children) {
+          await deleteRecursively(child);
+        }
+      }
+      await gateway.delete(entry.uri);
+    }
+
+    // Keep the recent record unless the complete folder deletion succeeds.
+    await deleteRecursively(root);
+
+    try {
+      await removeRecentProject(uri);
+      return ProjectDeletionResult.deleted;
+    } catch (_) {
+      // The folder is already gone; report the storage cleanup separately.
+      return ProjectDeletionResult.deletedButRecentCleanupFailed;
+    }
   }
 
   Future<void> removeRecentProject(String uri) async {

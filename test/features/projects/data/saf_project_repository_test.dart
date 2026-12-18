@@ -201,6 +201,80 @@ void main() {
     expect(recent.single.hasAccess, isTrue);
   });
 
+  test('editing project info changes only the recent display name', () async {
+    await repository.pickAndRememberProject();
+    await repository.updateProjectInfo('content://mobide/project', 'Display Name');
+
+    final recent = await repository.loadRecentProjects();
+    expect(recent.single.name, 'Display Name');
+    expect(recent.single.uri, 'content://mobide/project');
+    expect(gateway.selectedDirectory?.name, 'MobIDE');
+  });
+
+  test('renaming a project updates its stored URI and preserves files', () async {
+    await repository.pickAndRememberProject();
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'void main() {}';
+
+    await repository.renameProject('content://mobide/project', 'Renamed');
+
+    final recent = await repository.loadRecentProjects();
+    expect(recent.single.name, 'Renamed');
+    expect(recent.single.uri, 'content://mobide/Renamed');
+    expect(gateway.createdFiles['content://mobide/Renamed/main.dart'],
+        'void main() {}');
+  });
+
+  test('rename refuses when persisted SAF access is unavailable', () async {
+    await repository.pickAndRememberProject();
+    gateway.hasAccess = false;
+
+    await expectLater(
+      repository.renameProject('content://mobide/project', 'Renamed'),
+      throwsStateError,
+    );
+    expect(gateway.selectedDirectory?.uri, 'content://mobide/project');
+  });
+
+  test('deleting a project removes its files before its root', () async {
+    await repository.pickAndRememberProject();
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'code';
+    gateway.createdFiles['content://mobide/project/lib.dart'] = 'more code';
+
+    await repository.deleteProject('content://mobide/project');
+
+    expect(gateway.createdFiles, isEmpty);
+    expect(gateway.deletionOrder, contains('content://mobide/project/main.dart'));
+    expect(gateway.deletionOrder.last, 'content://mobide/project');
+    expect(await repository.loadRecentProjects(), isEmpty);
+  });
+
+  test('reports deleted folder when recent-list storage update fails', () async {
+    await repository.pickAndRememberProject();
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'code';
+    preferences.failWrites = true;
+
+    final result = await repository.deleteProject('content://mobide/project');
+
+    expect(result, ProjectDeletionResult.deletedButRecentCleanupFailed);
+    expect(gateway.createdFiles, isEmpty);
+    expect(gateway.selectedDirectory, isNull);
+    expect(preferences.values, contains('mobide.recent_projects'));
+  });
+
+  test('failed recursive deletion keeps the recent project record', () async {
+    await repository.pickAndRememberProject();
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'code';
+    gateway.failDeleteUri = 'content://mobide/project';
+
+    await expectLater(
+      repository.deleteProject('content://mobide/project'),
+      throwsStateError,
+    );
+
+    expect((await repository.loadRecentProjects()).single.uri,
+        'content://mobide/project');
+  });
+
   test('removes a project from recent projects', () async {
     await repository.pickAndRememberProject();
 
@@ -217,7 +291,7 @@ SafWorkspaceEntry _directory(String name) => SafWorkspaceEntry(
       relativePath: '',
     );
 
-class _FakeGateway implements SafWorkspaceGateway {
+class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   SafWorkspaceEntry? selectedDirectory = SafWorkspaceEntry(
     uri: 'content://mobide/project',
     name: 'MobIDE',
@@ -291,9 +365,119 @@ class _FakeGateway implements SafWorkspaceGateway {
     );
   }
 
+  final Map<String, SafWorkspaceEntry> directories = {};
+  final List<String> deletionOrder = [];
+  String? failDeleteUri;
+
+  @override
+  Future<SafWorkspaceEntry?> stat(String uri) async {
+    if (selectedDirectory?.uri == uri) return selectedDirectory;
+    return directories[uri];
+  }
+
+  @override
+  Future<List<SafWorkspaceEntry>> listChildren(String directoryUri) async {
+    final prefix = '$directoryUri/';
+    final result = <SafWorkspaceEntry>[];
+    for (final uri in createdFiles.keys) {
+      if (uri.startsWith(prefix) &&
+          !uri.substring(prefix.length).contains('/')) {
+        final name = uri.substring(prefix.length);
+        result.add(SafWorkspaceEntry(
+          uri: uri,
+          name: name,
+          isDirectory: false,
+          relativePath: name,
+        ));
+      }
+    }
+    for (final entry in directories.values) {
+      if (entry.uri.startsWith(prefix) &&
+          !entry.uri.substring(prefix.length).contains('/')) {
+        result.add(entry);
+      }
+    }
+    return result;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createDirectory(
+    String parentUri,
+    String name,
+  ) async {
+    final uri = '$parentUri/$name';
+    final entry = SafWorkspaceEntry(
+      uri: uri,
+      name: name,
+      isDirectory: true,
+      relativePath: name,
+    );
+    directories[uri] = entry;
+    return entry;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createFile(
+    String parentUri,
+    String name,
+    String content,
+  ) =>
+      createText(parentUri, name, content);
+
+  @override
+  Future<SafWorkspaceEntry> rename(String uri, String newName) async {
+    final oldEntry = await stat(uri);
+    if (oldEntry == null) throw StateError('Entry not found.');
+    final slash = uri.lastIndexOf('/');
+    final newUri = '${uri.substring(0, slash + 1)}$newName';
+    if (selectedDirectory?.uri == uri) {
+      selectedDirectory = SafWorkspaceEntry(
+        uri: newUri,
+        name: newName,
+        isDirectory: true,
+        relativePath: '',
+      );
+    }
+    final fileUpdates = <String, String>{};
+    for (final entry in createdFiles.entries.toList()) {
+      if (entry.key == uri || entry.key.startsWith('$uri/')) {
+        fileUpdates[entry.key] = entry.value;
+      }
+    }
+    for (final key in fileUpdates.keys) {
+      createdFiles.remove(key);
+      createdFiles['$newUri${key.substring(uri.length)}'] = fileUpdates[key]!;
+    }
+    directories.remove(uri);
+    final renamed = SafWorkspaceEntry(
+      uri: newUri,
+      name: newName,
+      isDirectory: oldEntry.isDirectory,
+      relativePath: oldEntry.relativePath,
+    );
+    if (renamed.isDirectory) directories[newUri] = renamed;
+    return renamed;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copy(
+    String uri,
+    String destinationDirectoryUri,
+  ) async => throw UnsupportedError('Not used in this test.');
+
+  @override
+  Future<SafWorkspaceEntry> move(
+    String uri,
+    String destinationDirectoryUri,
+  ) async => throw UnsupportedError('Not used in this test.');
+
   @override
   Future<void> delete(String uri) async {
+    if (failDeleteUri == uri) throw StateError('Simulated delete failure.');
+    deletionOrder.add(uri);
     createdFiles.remove(uri);
+    directories.remove(uri);
+    if (selectedDirectory?.uri == uri) selectedDirectory = null;
   }
 }
 

@@ -267,13 +267,71 @@ class HomePage extends StatelessWidget {
                                         fontSize: 11,
                                       ),
                                     ),
-                                    trailing: IconButton(
-                                      tooltip: 'Remove from recent projects',
-                                      onPressed: () =>
-                                          projectController.removeRecentProject(
-                                        project.uri,
-                                      ),
-                                      icon: const Icon(Icons.close_rounded),
+                                    trailing: PopupMenuButton<String>(
+                                      tooltip: l10n.projectActions,
+                                      icon: const Icon(Icons.more_vert_rounded),
+                                      onSelected: (action) {
+                                        _handleProjectAction(
+                                          context,
+                                          project,
+                                          action,
+                                        );
+                                      },
+                                      itemBuilder: (menuContext) => [
+                                        PopupMenuItem<String>(
+                                          value: 'edit',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.edit_outlined,
+                                                size: 19,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(l10n.projectMenuEditInfo),
+                                            ],
+                                          ),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'rename',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.drive_file_rename_outline,
+                                                size: 19,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(l10n.projectMenuRename),
+                                            ],
+                                          ),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'remove_recent',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.remove_circle_outline,
+                                                size: 19,
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(l10n.projectMenuRemoveRecent),
+                                            ],
+                                          ),
+                                        ),
+                                        PopupMenuItem<String>(
+                                          value: 'delete',
+                                          child: Row(
+                                            children: [
+                                              const Icon(
+                                                Icons.delete_outline_rounded,
+                                                size: 19,
+                                                color: Color(0xFFFF7547),
+                                              ),
+                                              const SizedBox(width: 10),
+                                              Text(l10n.projectMenuDelete),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     onTap: project.hasAccess
                                         ? () => _openProject(context, project)
@@ -631,6 +689,169 @@ class HomePage extends StatelessWidget {
         builder: (_) => const EditorPage(),
       ),
     );
+  }
+
+  Future<void> _handleProjectAction(
+    BuildContext context,
+    SafProjectRecord project,
+    String action,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    switch (action) {
+      case 'edit':
+        await _showProjectNameDialog(context, project, isRename: false);
+        break;
+      case 'rename':
+        if (!project.hasAccess) {
+          _showProjectMessage(context, l10n.projectActionFailed);
+          return;
+        }
+        await _showProjectNameDialog(context, project, isRename: true);
+        break;
+      case 'remove_recent':
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(l10n.projectRemoveRecentTitle),
+            content: Text(l10n.projectRemoveRecentMessage),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(l10n.cancel),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(l10n.projectMenuRemoveRecent),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !context.mounted) return;
+        try {
+          await projectController.removeRecentProject(project.uri);
+          if (!context.mounted) return;
+          _showProjectMessage(context, l10n.projectRemoveRecentSuccess);
+        } catch (_) {
+          if (!context.mounted) return;
+          _showProjectMessage(context, l10n.projectActionFailed);
+        }
+        break;
+      case 'delete':
+        if (!project.hasAccess) {
+          _showProjectMessage(context, l10n.projectActionFailed);
+          return;
+        }
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(l10n.projectDeleteConfirmTitle),
+            content: Text(l10n.projectDeleteConfirmMessage),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(l10n.cancel),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(
+                  l10n.projectMenuDelete,
+                  style: const TextStyle(color: Color(0xFFFF7547)),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !context.mounted) return;
+        try {
+          final result = await projectController.deleteProject(project.uri);
+          if (!context.mounted) return;
+          _showProjectMessage(
+            context,
+            result == ProjectDeletionResult.deletedButRecentCleanupFailed
+                ? l10n.projectDeleteCleanupFailed
+                : l10n.projectDeleteSuccess,
+          );
+        } catch (_) {
+          if (!context.mounted) return;
+          _showProjectMessage(context, l10n.projectActionFailed);
+        }
+        break;
+    }
+  }
+
+  Future<void> _showProjectNameDialog(
+    BuildContext context,
+    SafProjectRecord project, {
+    required bool isRename,
+  }) async {
+    final l10n = AppLocalizations.of(context)!;
+    final nameController = TextEditingController(text: project.name);
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          isRename ? l10n.projectMenuRename : l10n.projectMenuEditInfo,
+        ),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: nameController,
+            autofocus: true,
+            maxLength: 50,
+            textCapitalization: TextCapitalization.words,
+            decoration: InputDecoration(
+              labelText: l10n.projectName,
+              hintText: l10n.enterProjectName,
+              border: const OutlineInputBorder(),
+            ),
+            onSubmitted: (value) {
+              if (value.trim().isNotEmpty) {
+                Navigator.pop(dialogContext, value.trim());
+              }
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.cancel),
+          ),
+          TextButton(
+            onPressed: () {
+              final value = nameController.text.trim();
+              if (value.isNotEmpty) {
+                Navigator.pop(dialogContext, value);
+              }
+            },
+            child: Text(l10n.saveChanges),
+          ),
+        ],
+      ),
+    );
+    nameController.dispose();
+
+    if (result == null || !context.mounted) return;
+    try {
+      if (isRename) {
+        await projectController.renameProject(project.uri, result);
+      } else {
+        await projectController.updateProjectInfo(project.uri, result);
+      }
+      if (!context.mounted) return;
+      _showProjectMessage(
+        context,
+        isRename ? l10n.projectRenameSuccess : l10n.projectInfoSaved,
+      );
+    } catch (_) {
+      if (!context.mounted) return;
+      _showProjectMessage(context, l10n.projectActionFailed);
+    }
+  }
+
+  void _showProjectMessage(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _openProject(

@@ -506,23 +506,104 @@ class _EditorPageState extends State<EditorPage> {
       backgroundColor: _backgroundColor,
       isScrollControlled: true,
       builder: (context) {
+        final l10n = AppLocalizations.of(context)!;
+
         return SafeArea(
           child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.65,
+            height: MediaQuery.sizeOf(context).height * 0.72,
             child: Column(
               children: [
-                const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Text(
-                    'PROJECT FILES',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.8,
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    16, 15, 12, 12,
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.folder_open_rounded,
+                        color: _accentColor,
+                        size: 21,
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          l10n.projectFilesTitle,
+                          style: const TextStyle(
+                            color: _textColor,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 0.5,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: l10n.fileActionRefresh,
+                        onPressed: _refreshProjectFiles,
+                        icon: const Icon(
+                          Icons.refresh_rounded,
+                          color: _textColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(
+                  height: 1,
+                  color: Color(0xFF34465A),
+                ),
+                SizedBox(
+                  height: 52,
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: l10n.fileActionNewFile,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(
+                            Icons.note_add_outlined,
+                            color: _accentColor,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: l10n.fileActionNewFolder,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(
+                            Icons.create_new_folder_outlined,
+                            color: _accentColor,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: l10n.fileActionRename,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(Icons.drive_file_rename_outline),
+                        ),
+                        IconButton(
+                          tooltip: l10n.fileActionCopy,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(Icons.copy_outlined),
+                        ),
+                        IconButton(
+                          tooltip: l10n.fileActionMove,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(Icons.drive_file_move_outlined),
+                        ),
+                        IconButton(
+                          tooltip: l10n.fileActionDelete,
+                          onPressed: _showFileActionComingSoon,
+                          icon: const Icon(
+                            Icons.delete_outline_rounded,
+                            color: _accentColor,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),
-                const Divider(height: 1, color: Color(0xFF34465A)),
+                const Divider(
+                  height: 1,
+                  color: Color(0xFF34465A),
+                ),
                 Expanded(
                   child: ProjectFileBrowser(
                     files: _projectFiles,
@@ -543,6 +624,19 @@ class _EditorPageState extends State<EditorPage> {
     if (selectedPath != null && mounted) {
       await _selectProjectFile(selectedPath);
     }
+  }
+
+  void _showFileActionComingSoon() {
+    if (!mounted) return;
+
+    final l10n = AppLocalizations.of(context)!;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(l10n.featureComingSoon),
+        ),
+      );
   }
 
   void _toggleSearchPanel() {
@@ -642,6 +736,28 @@ class _EditorPageState extends State<EditorPage> {
     }
 
     _editorFocusNode.requestFocus();
+  }
+
+  IconData _activeFileIcon() {
+    final extension = _activePath?.split('.').last.toLowerCase();
+
+    return switch (extension) {
+      'dart' => Icons.flutter_dash_rounded,
+      'py' => Icons.code_rounded,
+      'cs' => Icons.tag_rounded,
+      'swift' => Icons.bolt_rounded,
+      'html' || 'htm' => Icons.html_rounded,
+      'css' => Icons.css_rounded,
+      'js' => Icons.javascript_rounded,
+      'json' => Icons.data_object_rounded,
+      'yaml' || 'yml' => Icons.settings_suggest_outlined,
+      'xml' => Icons.code_rounded,
+      'sql' => Icons.storage_rounded,
+      'sh' => Icons.terminal_rounded,
+      'md' => Icons.article_outlined,
+      'txt' => Icons.description_outlined,
+      _ => Icons.insert_drive_file_outlined,
+    };
   }
 
   Widget _buildSearchPanel() {
@@ -774,11 +890,23 @@ class _EditorPageState extends State<EditorPage> {
         elevation: 0,
         title: activeFileName == null
             ? null
-            : Text(
-                activeFileName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 16),
+            : Row(
+                children: [
+                  Icon(
+                    _activeFileIcon(),
+                    size: 21,
+                    color: _accentColor,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      activeFileName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16),
+                    ),
+                  ),
+                ],
               ),
         actions: [
           if (widget.session != null)

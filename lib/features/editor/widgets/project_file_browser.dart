@@ -21,12 +21,19 @@ class ProjectFileBrowser extends StatelessWidget {
 
     return switch (extension) {
       'dart' => Icons.flutter_dash_rounded,
-      'html' => Icons.html_rounded,
+      'html' || 'htm' => Icons.html_rounded,
       'css' => Icons.css_rounded,
       'js' => Icons.javascript_rounded,
       'py' => Icons.code_rounded,
+      'cs' => Icons.tag_rounded,
+      'swift' => Icons.bolt_rounded,
       'json' => Icons.data_object_rounded,
-      'md' => Icons.description_outlined,
+      'yaml' || 'yml' => Icons.settings_suggest_outlined,
+      'xml' => Icons.code_rounded,
+      'sql' => Icons.storage_rounded,
+      'sh' => Icons.terminal_rounded,
+      'md' => Icons.article_outlined,
+      'txt' => Icons.description_outlined,
       _ => Icons.insert_drive_file_outlined,
     };
   }

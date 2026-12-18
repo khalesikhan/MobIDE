@@ -118,6 +118,49 @@ class SafProjectController extends ChangeNotifier {
     );
   }
 
+
+  Future<void> updateProjectInfo(String uri, String newName) async {
+    try {
+      await _repository.updateProjectInfo(uri, newName);
+      _recentProjects = await _repository.loadRecentProjects();
+      _errorMessage = null;
+    } catch (error) {
+      _errorMessage = error.toString();
+      rethrow;
+    } finally {
+      _notifyIfAlive();
+    }
+  }
+
+  Future<void> renameProject(String uri, String newName) async {
+    try {
+      await _repository.renameProject(uri, newName);
+      _recentProjects = await _repository.loadRecentProjects();
+      _errorMessage = null;
+    } catch (error) {
+      _errorMessage = error.toString();
+      rethrow;
+    } finally {
+      _notifyIfAlive();
+    }
+  }
+
+  Future<ProjectDeletionResult> deleteProject(String uri) async {
+    try {
+      final result = await _repository.deleteProject(uri);
+      _recentProjects = _recentProjects
+          .where((record) => record.uri != uri)
+          .toList(growable: true);
+      _errorMessage = null;
+      return result;
+    } catch (error) {
+      _errorMessage = error.toString();
+      rethrow;
+    } finally {
+      _notifyIfAlive();
+    }
+  }
+
   Future<void> removeRecentProject(String uri) async {
     try {
       await _repository.removeRecentProject(uri);
@@ -125,9 +168,10 @@ class SafProjectController extends ChangeNotifier {
       _errorMessage = null;
     } catch (error) {
       _errorMessage = error.toString();
+      rethrow;
+    } finally {
+      _notifyIfAlive();
     }
-
-    _notifyIfAlive();
   }
 
   void _notifyIfAlive() {
