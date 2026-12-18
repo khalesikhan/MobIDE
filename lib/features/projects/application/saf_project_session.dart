@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 import '../data/saf_project_repository.dart';
+import '../data/saf_workspace_gateway.dart';
 import 'saf_file_manager_service.dart';
 
 class SafProjectSession {

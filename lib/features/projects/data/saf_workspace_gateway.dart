@@ -80,6 +80,8 @@ abstract interface class SafFileManagerGateway {
     String newName,
   );
 
+  Future<void> delete(String uri);
+
   Future<SafWorkspaceEntry> copy(
     String uri,
     String destinationDirectoryUri,

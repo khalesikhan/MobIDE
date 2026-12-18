@@ -247,7 +247,7 @@ class SafProjectRepository {
 
     return SafFileManagerService(
       rootUri: record.uri,
-      gateway: gateway,
+      gateway: gateway as SafFileManagerGateway,
     );
   }
 
