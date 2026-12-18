@@ -7,7 +7,7 @@ class SafWorkspaceFileSystem implements WorkspaceFileSystem {
     required String rootUri,
     required SafWorkspaceGateway gateway,
   })  : rootUri = _validateRootUri(rootUri),
-        _gateway = gateway;
+        _gateway = gateway; // ignore: prefer_initializing_formals
 
   final String rootUri;
   final SafWorkspaceGateway _gateway;

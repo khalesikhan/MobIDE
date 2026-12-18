@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/editor/widgets/project_file_browser.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';

@@ -3,4 +3,4 @@ template-arb-file: app_en.arb
 output-localization-file: app_localizations.dart
 output-dir: lib/l10n/generated
 synthetic-package: false
-header: '// ignore_for_file: deprecated_member_use'
+header: '// ignore_for_file: deprecated_member_use, text_direction_code_point_in_literal'

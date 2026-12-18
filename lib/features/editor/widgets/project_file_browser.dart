@@ -45,7 +45,7 @@ class ProjectFileBrowser extends StatelessWidget {
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 8),
       itemCount: files.length,
-      separatorBuilder: (_, __) => const SizedBox(height: 1),
+      separatorBuilder: (_, _) => const SizedBox(height: 1),
       itemBuilder: (context, index) {
         final path = files[index].path;
         final editable = ProjectFileSupport.isEditable(path);

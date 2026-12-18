@@ -19,7 +19,7 @@ class NewProjectLanguagePage extends StatelessWidget {
       body: ListView.separated(
         padding: const EdgeInsets.all(16),
         itemCount: languages.length,
-        separatorBuilder: (_, __) => const SizedBox(height: 9),
+        separatorBuilder: (_, _) => const SizedBox(height: 9),
         itemBuilder: (context, index) {
           final language = languages[index];
           final enabled = language.isEnabled;

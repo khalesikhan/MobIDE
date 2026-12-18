@@ -389,7 +389,9 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
   Future<SafWorkspaceEntry> createDirectory(String parentUri, String name) async {
     final parent = _path(parentUri);
     final path = parent.isEmpty ? name : '$parent/$name';
-    if (_allPaths().contains(path)) throw StateError('Already exists: $path');
+    if (_allPaths().contains(path)) {
+      throw StateError('Already exists: $path');
+    }
     directories.add(path);
     return _entry(path);
   }
@@ -452,7 +454,9 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
     final source = _path(uri);
     final parent = _path(destinationDirectoryUri);
     final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
-    if (_allPaths().contains(destination)) throw StateError('Already exists: $destination');
+    if (_allPaths().contains(destination)) {
+        throw StateError('Already exists: $destination');
+      }
 
     final paths = _subtree(source);
     final fileContents = {
@@ -475,7 +479,9 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
     final source = _path(uri);
     final parent = _path(destinationDirectoryUri);
     final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
-    if (_allPaths().contains(destination)) throw StateError('Already exists: $destination');
+    if (_allPaths().contains(destination)) {
+        throw StateError('Already exists: $destination');
+      }
 
     final paths = _subtree(source);
     final fileContents = {

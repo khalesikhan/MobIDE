@@ -36,7 +36,7 @@ class SafFileManagerService {
     required String rootUri,
     required SafFileManagerGateway gateway,
   })  : _rootUri = _validateRootUri(rootUri),
-        _gateway = gateway;
+        _gateway = gateway; // ignore: prefer_initializing_formals
 
   final String _rootUri;
   final SafFileManagerGateway _gateway;
