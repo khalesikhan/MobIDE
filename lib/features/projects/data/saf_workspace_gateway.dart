@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:mobide_saf_native/mobide_saf_native.dart';
 import 'package:saf/saf.dart';
 
 import 'saf_tree_access.dart';
@@ -104,11 +105,23 @@ class SafGatewayCopyRecoveryException implements Exception {
       'Copy failed: $operationError; destination cleanup failed: $recoveryError';
 }
 
+typedef SafExclusiveDirectoryCreator = Future<String> Function({
+  required String parentUri,
+  required String name,
+});
+
 class PluginSafWorkspaceGateway
     implements SafWorkspaceGateway, SafFileManagerGateway {
-  PluginSafWorkspaceGateway({Saf? saf}) : _saf = saf ?? Saf();
+  PluginSafWorkspaceGateway({
+    Saf? saf,
+    SafExclusiveDirectoryCreator? createExclusiveDirectory,
+  })  : _saf = saf ?? Saf(),
+        _createExclusiveDirectory =
+            createExclusiveDirectory ??
+            MobideSafNative.createExclusiveDirectory;
 
   final Saf _saf;
+  final SafExclusiveDirectoryCreator _createExclusiveDirectory;
 
   SafWorkspaceEntry _mapDocument(
     SafDocumentFile file, {
@@ -327,34 +340,31 @@ class PluginSafWorkspaceGateway
     }
 
     final temporaryName = _nextTemporaryDirectoryName();
-    final temporaryDirectory = await _saf.mkdirp(
-      destinationDirectoryUri,
-      [temporaryName],
+    final temporaryUri = await _createExclusiveDirectory(
+      parentUri: destinationDirectoryUri,
+      name: temporaryName,
     );
 
-    // Never clean up a directory unless its returned name proves that
-    // mkdirp created the uniquely named temporary directory we requested.
-    if (temporaryDirectory.name != temporaryName) {
-      throw StateError(
-        'Temporary directory name collision: $temporaryName',
-      );
-    }
-
     try {
+      final temporaryDirectory = await _saf.stat(temporaryUri);
+
+      if (temporaryDirectory == null || !temporaryDirectory.isDir) {
+        throw StateError(
+          'The native SAF operation did not return a valid directory.',
+        );
+      }
+
       final children = await _saf.list(source.uri);
 
       for (final child in children) {
-        await _copySafDocument(child, temporaryDirectory.uri);
+        await _copySafDocument(child, temporaryUri);
       }
 
       // Publish the directory only after every descendant was copied.
-      return await _saf.rename(
-        temporaryDirectory.uri,
-        source.name,
-      );
+      return await _saf.rename(temporaryUri, source.name);
     } catch (error, stackTrace) {
       try {
-        await _saf.delete(temporaryDirectory.uri);
+        await _saf.delete(temporaryUri);
       } catch (recoveryError) {
         throw SafGatewayCopyRecoveryException(
           operationError: error,
@@ -364,8 +374,8 @@ class PluginSafWorkspaceGateway
 
       Error.throwWithStackTrace(error, stackTrace);
     }
-  }
 
+  }
   @override
   Future<SafWorkspaceEntry> copy(
     String uri,

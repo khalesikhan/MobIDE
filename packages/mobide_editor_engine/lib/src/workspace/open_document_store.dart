@@ -189,9 +189,11 @@ class OpenDocumentStore implements OpenDocumentReader {
     final nextDocuments = Map<String, EditorDocument>.of(_documents);
     final nextSavedTexts = Map<String, String>.of(_savedTexts);
 
-    for (final sourcePath in normalizedMappings.keys) {
-      nextDocuments.remove(sourcePath);
-      nextSavedTexts.remove(sourcePath);
+    for (final entry in normalizedMappings.entries) {
+      if (entry.key == entry.value) continue;
+
+      nextDocuments.remove(entry.key);
+      nextSavedTexts.remove(entry.key);
     }
 
     for (final entry in normalizedMappings.entries) {

@@ -38,6 +38,22 @@ jobs:
         working-directory: packages/mobide_editor_engine
         run: dart test
 
+      - name: Get native SAF plugin dependencies
+        working-directory: packages/mobide_saf_native
+        run: flutter pub get
+
+      - name: Format native SAF plugin
+        working-directory: packages/mobide_saf_native
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze native SAF plugin
+        working-directory: packages/mobide_saf_native
+        run: flutter analyze
+
+      - name: Test native SAF plugin
+        working-directory: packages/mobide_saf_native
+        run: flutter test
+
       - name: Get Flutter integration dependencies
         working-directory: packages/mobide_editor_flutter
         run: flutter pub get
@@ -136,15 +152,30 @@ jobs:
           flutter pub add intl
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2
+          flutter pub add mobide_saf_native --path ../packages/mobide_saf_native
           SAF_PACKAGE_DIR="$(find "$HOME/.pub-cache/hosted/pub.dev" -maxdepth 1 -type d -name 'saf-2.1.2' -print -quit)"
           if [ -z "$SAF_PACKAGE_DIR" ]; then
             echo "::warning::SAF 2.1.2 source directory was not found."
           else
-            echo "--- SAF 2.1.2 moveTo implementation ---"
-            echo "--- SAF 2.1.2 model and platform definitions ---"
+            echo "--- SAF package file layout ---"
+            find "$SAF_PACKAGE_DIR" -maxdepth 5 -type f | sort | head -160
+
+            echo "--- SAF plugin metadata ---"
+            sed -n '1,200p' "$SAF_PACKAGE_DIR/pubspec.yaml"
+
+            echo "--- SAF Android implementation files ---"
+            find "$SAF_PACKAGE_DIR/android" -type f -print 2>/dev/null | sort
+
+            echo "--- SAF channel and platform implementation ---"
+            grep -R -n -E -A 8 -B 4 'MethodChannel|BasicMessageChannel|EventChannel|invokeMethod|setMethodCallHandler|SafPlatform|SafDocumentFile' "$SAF_PACKAGE_DIR/lib" "$SAF_PACKAGE_DIR/android" 2>/dev/null || true
+
+            echo "--- SAF model and platform definitions ---"
             grep -R -n -E -A 12 -B 4 'class SafPlatform|abstract class SafPlatform|class SafDocumentFile|class SafPermission|class SafPersistedPermission|class SafWalk' "$SAF_PACKAGE_DIR/lib" || true
-            echo "--- SAF 2.1.2 Gateway API signatures ---"
+
+            echo "--- SAF Gateway API signatures ---"
             grep -R -n -E -A 5 -B 2 'pickDirectory|persistedPermissions|walk|list|stat|child|mkdirp|readFileBytes|writeFileBytes|readFileStream|writeFileStream|rename|moveTo|delete' "$SAF_PACKAGE_DIR/lib" || true
+
+            echo "--- SAF moveTo implementation ---"
             grep -R -n -A 35 -B 8 'moveTo' "$SAF_PACKAGE_DIR/lib" || true
           fi
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
@@ -156,6 +187,14 @@ jobs:
       - name: Generate localizations
         working-directory: tmp_app
         run: flutter gen-l10n
+
+      - name: Format app sources
+        working-directory: tmp_app
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze app
+        working-directory: tmp_app
+        run: flutter analyze
 
       - name: Test app layer
         working-directory: tmp_app
