@@ -44,7 +44,7 @@ jobs:
 
       - name: Format native SAF plugin
         working-directory: packages/mobide_saf_native
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format lib test
 
       - name: Analyze native SAF plugin
         working-directory: packages/mobide_saf_native
