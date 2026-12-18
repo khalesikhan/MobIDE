@@ -439,6 +439,15 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
   }
 
   @override
+  Future<void> delete(String uri) async {
+    final path = _path(uri);
+    for (final item in _subtree(path)) {
+      files.remove(item);
+      directories.remove(item);
+    }
+  }
+
+  @override
   Future<SafWorkspaceEntry> copy(String uri, String destinationDirectoryUri) async {
     final source = _path(uri);
     final parent = _path(destinationDirectoryUri);
