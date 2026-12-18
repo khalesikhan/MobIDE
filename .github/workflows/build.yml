@@ -136,6 +136,13 @@ jobs:
           flutter pub add intl
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2
+          SAF_PACKAGE_DIR="$(find "$HOME/.pub-cache/hosted/pub.dev" -maxdepth 1 -type d -name 'saf-2.1.2' -print -quit)"
+          if [ -z "$SAF_PACKAGE_DIR" ]; then
+            echo "::warning::SAF 2.1.2 source directory was not found."
+          else
+            echo "--- SAF 2.1.2 moveTo implementation ---"
+            grep -R -n -A 35 -B 8 'moveTo' "$SAF_PACKAGE_DIR/lib" || true
+          fi
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
           flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons:^0.14.4
