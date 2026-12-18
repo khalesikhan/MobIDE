@@ -1,5 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/application/saf_project_session.dart';
+import 'package:mobide/features/projects/application/saf_file_manager_service.dart';
+import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
 import 'package:mobide/features/projects/data/saf_project_repository.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
@@ -13,7 +17,16 @@ void main() {
       'README.md': '# MobIDE',
     });
 
+    final fileManager = SafFileManagerService(
+      rootUri: _MemorySafFileManagerGateway.rootUri,
+      gateway: _MemorySafFileManagerGateway(
+        files: fileSystem.files,
+        directories: {'lib', 'assets'},
+      ),
+    );
+
     session = SafProjectSession(
+      fileManager: fileManager,
       project: SafProjectRecord(
         name: 'MobIDE',
         uri: 'content://mobide/project',
@@ -96,6 +109,150 @@ void main() {
     );
   });
 
+
+  test('rename preserves the identity and state of an open document', () async {
+    final original = await session.openFile('lib/main.dart');
+    final changed = EditorDocument(
+      id: original.id,
+      text: 'void main() { /* edited */ }',
+      revision: original.revision + 1,
+    );
+    session.updateDocument('lib/main.dart', changed);
+
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final renamed = await session.rename('lib/main.dart', 'app.dart');
+
+    await subscription.cancel();
+
+    expect(renamed.relativePath, 'lib/app.dart');
+    expect(fileSystem.files.containsKey('lib/app.dart'), isTrue);
+    expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
+    expect(identical(session.openDocuments.get('lib/app.dart'), changed), isTrue);
+    expect(session.openDocuments.get('lib/app.dart')!.id, original.id);
+    expect(session.isDirty('lib/app.dart'), isTrue);
+    expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+    expect(changes, [
+      {'lib/main.dart': 'lib/app.dart'},
+    ]);
+  });
+
+  test('move preserves dirty state and document identity', () async {
+    final original = await session.openFile('lib/main.dart');
+    final changed = EditorDocument(
+      id: original.id,
+      text: 'void main() { print("edited"); }',
+      revision: original.revision + 1,
+    );
+    session.updateDocument('lib/main.dart', changed);
+
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final moved = await session.move('lib/main.dart', 'assets');
+
+    await subscription.cancel();
+
+    expect(moved.relativePath, 'assets/main.dart');
+    expect(fileSystem.files.containsKey('assets/main.dart'), isTrue);
+    expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
+    expect(identical(session.openDocuments.get('assets/main.dart'), changed), isTrue);
+    expect(session.openDocuments.get('assets/main.dart')!.id, original.id);
+    expect(session.isDirty('assets/main.dart'), isTrue);
+    expect(changes, [
+      {'lib/main.dart': 'assets/main.dart'},
+    ]);
+  });
+
+  test('renaming a directory updates paths of open descendant documents', () async {
+    final original = await session.openFile('lib/main.dart');
+
+    final renamed = await session.rename('lib', 'source');
+
+    expect(renamed.relativePath, 'source');
+    expect(fileSystem.files.containsKey('source/main.dart'), isTrue);
+    expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
+    expect(identical(session.openDocuments.get('source/main.dart'), original), isTrue);
+    expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+  });
+
+  test('moving a directory updates paths of open descendant documents', () async {
+    final original = await session.openFile('lib/main.dart');
+    final changed = EditorDocument(
+      id: original.id,
+      text: 'void main() { /* moved */ }',
+      revision: original.revision + 1,
+    );
+    session.updateDocument('lib/main.dart', changed);
+
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final moved = await session.move('lib', 'assets');
+
+    await subscription.cancel();
+
+    expect(moved.relativePath, 'assets/lib');
+    expect(fileSystem.files.containsKey('assets/lib/main.dart'), isTrue);
+    expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
+    expect(
+      identical(session.openDocuments.get('assets/lib/main.dart'), changed),
+      isTrue,
+    );
+    expect(session.openDocuments.get('assets/lib/main.dart')!.id, original.id);
+    expect(session.isDirty('assets/lib/main.dart'), isTrue);
+    expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+    expect(changes, [
+      {'lib/main.dart': 'assets/lib/main.dart'},
+    ]);
+  });
+
+  test('does not open a document when the session closes during read',
+      () async {
+    final completer = Completer<String>();
+    fileSystem.readFileCompleter = completer;
+
+    final opening = session.openFile('lib/main.dart');
+
+    session.close(discardChanges: true);
+    completer.complete('void main() {}');
+
+    await expectLater(opening, throwsStateError);
+    expect(session.openDocuments.isEmpty, isTrue);
+  });
+
+  test('rejects operations after the session closes', () async {
+    session.close(discardChanges: true);
+
+    expect(
+      () => session.updateDocument(
+        'lib/main.dart',
+        EditorDocument(id: 'closed', text: 'closed'),
+      ),
+      throwsStateError,
+    );
+
+    await expectLater(session.listFiles(), throwsStateError);
+    await expectLater(session.openFile('lib/main.dart'), throwsStateError);
+    await expectLater(session.saveFile('lib/main.dart'), throwsStateError);
+  });
+
+  test('closing an already closed session is safe', () {
+    session.close(discardChanges: true);
+
+    expect(() => session.close(), returnsNormally);
+    expect(session.openDocuments.isEmpty, isTrue);
+  });
+
+  test('closes the path changes stream when the session closes', () async {
+    final streamDone = expectLater(session.pathChanges, emitsDone);
+
+    session.close();
+
+    await streamDone;
+  });
+
   test('close protects unsaved documents by default', () async {
     final document = await session.openFile('README.md');
 
@@ -132,8 +289,16 @@ class _MemoryWorkspaceFileSystem implements WorkspaceFileSystem {
     return files.containsKey(relativePath);
   }
 
+  Completer<String>? readFileCompleter;
+
   @override
   Future<String> readFile(String relativePath) async {
+    final completer = readFileCompleter;
+    if (completer != null) {
+      readFileCompleter = null;
+      return completer.future;
+    }
+
     final content = files[relativePath];
     if (content == null) {
       throw StateError('File not found: $relativePath');
@@ -149,5 +314,177 @@ class _MemoryWorkspaceFileSystem implements WorkspaceFileSystem {
   @override
   Future<bool> deleteFile(String relativePath) async {
     return files.remove(relativePath) != null;
+  }
+}
+
+
+class _MemorySafFileManagerGateway implements SafFileManagerGateway {
+  _MemorySafFileManagerGateway({
+    required this.files,
+    required this.directories,
+  });
+
+  static const rootUri = 'content://mobide/project/';
+  final Map<String, String> files;
+  final Set<String> directories;
+
+  String _path(String uri) {
+    if (!uri.startsWith(rootUri)) {
+      throw ArgumentError.value(uri, 'uri');
+    }
+    return uri.substring(rootUri.length);
+  }
+
+  String _uri(String path) => '$rootUri$path';
+
+  String _parent(String path) {
+    final index = path.lastIndexOf('/');
+    return index < 0 ? '' : path.substring(0, index);
+  }
+
+  String _name(String path) => path.split('/').last;
+
+  Set<String> _allPaths() => {...directories, ...files.keys};
+
+  SafWorkspaceEntry _entry(String path) {
+    final isDirectory = directories.contains(path);
+    if (!isDirectory && !files.containsKey(path)) {
+      throw StateError('Missing fake item: $path');
+    }
+    return SafWorkspaceEntry(
+      uri: _uri(path),
+      name: _name(path),
+      isDirectory: isDirectory,
+      relativePath: path,
+      length: files[path]?.length ?? 0,
+    );
+  }
+
+  List<String> _subtree(String path) {
+    final prefix = '$path/';
+    return _allPaths()
+        .where((candidate) =>
+            candidate == path || candidate.startsWith(prefix))
+        .toList()
+      ..sort((a, b) => a.length.compareTo(b.length));
+  }
+
+  @override
+  Future<List<SafWorkspaceEntry>> listChildren(String directoryUri) async {
+    final parent = _path(directoryUri);
+    final children = _allPaths()
+        .where((path) => path.isNotEmpty && _parent(path) == parent)
+        .toList()
+      ..sort();
+    return children.map(_entry).toList();
+  }
+
+  @override
+  Future<SafWorkspaceEntry?> stat(String uri) async {
+    final path = _path(uri);
+    return _allPaths().contains(path) ? _entry(path) : null;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createDirectory(String parentUri, String name) async {
+    final parent = _path(parentUri);
+    final path = parent.isEmpty ? name : '$parent/$name';
+    if (_allPaths().contains(path)) throw StateError('Already exists: $path');
+    directories.add(path);
+    return _entry(path);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createFile(
+    String parentUri,
+    String name,
+    String content,
+  ) async {
+    final parent = _path(parentUri);
+    final path = parent.isEmpty ? name : '$parent/$name';
+    if (_allPaths().contains(path)) {
+      throw StateError('Already exists: $path');
+    }
+    files[path] = content;
+    return _entry(path);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> rename(String uri, String newName) async {
+    final source = _path(uri);
+    final parent = _parent(source);
+    final destination = parent.isEmpty ? newName : '$parent/$newName';
+    if (_allPaths().contains(destination)) {
+      throw StateError('Already exists: $destination');
+    }
+
+    final paths = _subtree(source);
+    final fileContents = {
+      for (final path in paths)
+        if (files.containsKey(path)) path: files[path]!,
+    };
+    final directoryPaths = paths.where(directories.contains).toList();
+
+    for (final path in paths) {
+      files.remove(path);
+      directories.remove(path);
+    }
+    for (final path in directoryPaths) {
+      directories.add('$destination${path.substring(source.length)}');
+    }
+    for (final entry in fileContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    }
+    return _entry(destination);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copy(String uri, String destinationDirectoryUri) async {
+    final source = _path(uri);
+    final parent = _path(destinationDirectoryUri);
+    final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+    if (_allPaths().contains(destination)) throw StateError('Already exists: $destination');
+
+    final paths = _subtree(source);
+    final fileContents = {
+      for (final path in paths)
+        if (files.containsKey(path)) path: files[path]!,
+    };
+    final directoryPaths = paths.where(directories.contains).toList();
+
+    for (final path in directoryPaths) {
+      directories.add('$destination${path.substring(source.length)}');
+    }
+    for (final entry in fileContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    }
+    return _entry(destination);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> move(String uri, String destinationDirectoryUri) async {
+    final source = _path(uri);
+    final parent = _path(destinationDirectoryUri);
+    final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+    if (_allPaths().contains(destination)) throw StateError('Already exists: $destination');
+
+    final paths = _subtree(source);
+    final fileContents = {
+      for (final path in paths)
+        if (files.containsKey(path)) path: files[path]!,
+    };
+    final directoryPaths = paths.where(directories.contains).toList();
+
+    for (final path in paths) {
+      files.remove(path);
+      directories.remove(path);
+    }
+    for (final path in directoryPaths) {
+      directories.add('$destination${path.substring(source.length)}');
+    }
+    for (final entry in fileContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    }
+    return _entry(destination);
   }
 }

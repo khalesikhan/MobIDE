@@ -114,6 +114,7 @@ class SafProjectController extends ChangeNotifier {
     return SafProjectSession(
       project: project,
       workspace: workspace,
+      fileManager: _repository.createFileManagerService(project),
     );
   }
 

@@ -123,33 +123,93 @@ class OpenDocumentStore implements OpenDocumentReader {
   /// Moves an open document and its saved baseline to another workspace path.
   ///
   /// The document identity and its dirty state are preserved.
+  /// Validates a batch of open-document path changes without mutating state.
+  ///
+  /// Every source must be open, every saved baseline must exist, and
+  /// destinations must be unique and unoccupied by other open documents.
+  void validateMovePaths(Map<String, String> pathMappings) {
+    final normalizedMappings = <String, String>{};
+    final destinations = <String>{};
+
+    for (final entry in pathMappings.entries) {
+      final sourcePath = normalizeWorkspacePath(entry.key);
+      final destinationPath = normalizeWorkspacePath(entry.value);
+
+      if (normalizedMappings.containsKey(sourcePath)) {
+        throw ArgumentError('Duplicate source path: $sourcePath');
+      }
+
+      if (!destinations.add(destinationPath)) {
+        throw ArgumentError('Duplicate destination path: $destinationPath');
+      }
+
+      normalizedMappings[sourcePath] = destinationPath;
+    }
+
+    for (final entry in normalizedMappings.entries) {
+      final sourcePath = entry.key;
+      final destinationPath = entry.value;
+
+      if (!_documents.containsKey(sourcePath)) {
+        throw StateError('Document is not open: $sourcePath');
+      }
+
+      if (!_savedTexts.containsKey(sourcePath)) {
+        throw StateError('Saved baseline is missing: $sourcePath');
+      }
+
+      if (sourcePath != destinationPath &&
+          _documents.containsKey(destinationPath)) {
+        throw StateError('Document is already open: $destinationPath');
+      }
+    }
+  }
+
   void movePath(String oldPath, String newPath) {
-    final sourcePath = normalizeWorkspacePath(oldPath);
-    final destinationPath = normalizeWorkspacePath(newPath);
-    final document = _documents[sourcePath];
+    movePaths({oldPath: newPath});
+  }
 
-    if (document == null) {
-      throw StateError('Document is not open: $sourcePath');
+  /// Moves multiple open documents atomically to their new workspace paths.
+  ///
+  /// All paths are normalized and validated before either internal map changes.
+  /// Document objects and saved baselines are preserved, including dirty state.
+  ///
+  /// A destination occupied by any currently open document is rejected.
+  void movePaths(Map<String, String> pathMappings) {
+    if (pathMappings.isEmpty) return;
+
+    validateMovePaths(pathMappings);
+
+    final normalizedMappings = <String, String>{};
+    for (final entry in pathMappings.entries) {
+      normalizedMappings[normalizeWorkspacePath(entry.key)] =
+          normalizeWorkspacePath(entry.value);
     }
 
-    if (sourcePath == destinationPath) {
-      return;
+    final nextDocuments = Map<String, EditorDocument>.of(_documents);
+    final nextSavedTexts = Map<String, String>.of(_savedTexts);
+
+    for (final sourcePath in normalizedMappings.keys) {
+      nextDocuments.remove(sourcePath);
+      nextSavedTexts.remove(sourcePath);
     }
 
-    if (_documents.containsKey(destinationPath)) {
-      throw StateError('Document is already open: $destinationPath');
+    for (final entry in normalizedMappings.entries) {
+      final sourcePath = entry.key;
+      final destinationPath = entry.value;
+
+      if (sourcePath == destinationPath) continue;
+
+      nextDocuments[destinationPath] = _documents[sourcePath]!;
+      nextSavedTexts[destinationPath] = _savedTexts[sourcePath]!;
     }
 
-    final savedText = _savedTexts[sourcePath];
-    if (savedText == null) {
-      throw StateError('Saved baseline is missing: $sourcePath');
-    }
-
-    _documents.remove(sourcePath);
-    _savedTexts.remove(sourcePath);
-
-    _documents[destinationPath] = document;
-    _savedTexts[destinationPath] = savedText;
+    _documents
+      ..clear()
+      ..addAll(nextDocuments);
+    _savedTexts
+      ..clear()
+      ..addAll(nextSavedTexts);
   }
 
   void clear({bool discardChanges = false}) {

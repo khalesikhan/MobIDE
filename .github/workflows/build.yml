@@ -141,6 +141,10 @@ jobs:
             echo "::warning::SAF 2.1.2 source directory was not found."
           else
             echo "--- SAF 2.1.2 moveTo implementation ---"
+            echo "--- SAF 2.1.2 model and platform definitions ---"
+            grep -R -n -E -A 12 -B 4 'class SafPlatform|abstract class SafPlatform|class SafDocumentFile|class SafPermission|class SafPersistedPermission|class SafWalk' "$SAF_PACKAGE_DIR/lib" || true
+            echo "--- SAF 2.1.2 Gateway API signatures ---"
+            grep -R -n -E -A 5 -B 2 'pickDirectory|persistedPermissions|walk|list|stat|child|mkdirp|readFileBytes|writeFileBytes|readFileStream|writeFileStream|rename|moveTo|delete' "$SAF_PACKAGE_DIR/lib" || true
             grep -R -n -A 35 -B 8 'moveTo' "$SAF_PACKAGE_DIR/lib" || true
           fi
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter

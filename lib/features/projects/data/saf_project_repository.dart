@@ -5,6 +5,7 @@ import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'saf_workspace_gateway.dart';
+import '../application/saf_file_manager_service.dart';
 import 'saf_workspace_file_system.dart';
 import '../application/project_language.dart';
 
@@ -237,6 +238,18 @@ class SafProjectRepository {
     return record;
   }
 
+
+  SafFileManagerService? createFileManagerService(
+    SafProjectRecord record,
+  ) {
+    final gateway = _gateway;
+    if (gateway is! SafFileManagerGateway) return null;
+
+    return SafFileManagerService(
+      rootUri: record.uri,
+      gateway: gateway,
+    );
+  }
 
   Future<EditorWorkspace> openWorkspace(SafProjectRecord record) async {
     final hasAccess = await _gateway.hasPersistedAccess(record.uri);

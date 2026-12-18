@@ -44,6 +44,7 @@ class _EditorPageState extends State<EditorPage> {
   SyntaxDiagnosticsController? _diagnosticsController;
   StreamSubscription<List<EditorDiagnostic>>? _diagnosticsSubscription;
   StreamSubscription<EditorDocument>? _documentSubscription;
+  StreamSubscription<Map<String, String>>? _pathChangesSubscription;
 
   final TextEditingController _searchController = TextEditingController();
   final TextEditingController _replaceController = TextEditingController();
@@ -79,14 +80,22 @@ class _EditorPageState extends State<EditorPage> {
     );
 
     _activePath = widget.initialPath;
-    if (widget.session != null) unawaited(_refreshProjectFiles());
+    final session = widget.session;
+    if (session != null) {
+      unawaited(_refreshProjectFiles());
+      _pathChangesSubscription = session.pathChanges.listen(
+        (mappings) => unawaited(_handleSessionPathChanges(mappings)),
+      );
+    }
     _adapter = FlutterTextEditorAdapter();
     unawaited(_adapter.attach(_engine));
     _textController = _adapter.textController;
 
     if (widget.session != null && widget.initialPath != null) {
       _documentSubscription = _engine.documentChanges.listen((document) {
-        widget.session!.updateDocument(widget.initialPath!, document);
+        final activePath = _activePath;
+        if (activePath == null) return;
+        widget.session!.updateDocument(activePath, document);
       });
     }
 
@@ -109,6 +118,60 @@ class _EditorPageState extends State<EditorPage> {
     }
   }
 
+  Future<void> _handleSessionPathChanges(
+    Map<String, String> mappings,
+  ) async {
+    final activePath = _activePath;
+    final session = widget.session;
+    if (!mounted || activePath == null || session == null) return;
+
+    final newPath = mappings[activePath];
+    if (newPath == null || newPath == activePath) return;
+
+    _activePath = newPath;
+
+    await _cleanupSafely(() async {
+      await _diagnosticsSubscription?.cancel();
+    });
+    _diagnosticsSubscription = null;
+
+    await _cleanupSafely(() async {
+      await _diagnosticsController?.dispose();
+    });
+    _diagnosticsController = null;
+
+    _diagnostics = const [];
+    _adapter.updateDiagnostics(const []);
+
+    if (newPath.toLowerCase().endsWith('.dart')) {
+      final diagnosticsController = SyntaxDiagnosticsController(
+        textController: _textController,
+        path: newPath,
+      );
+      _diagnosticsController = diagnosticsController;
+
+      _diagnosticsSubscription = diagnosticsController.diagnostics.listen(
+        (diagnostics) {
+          if (!mounted ||
+              !identical(_diagnosticsController, diagnosticsController)) {
+            return;
+          }
+
+          _adapter.updateDiagnostics(diagnostics);
+          setState(() {
+            _diagnostics =
+                List<EditorDiagnostic>.unmodifiable(diagnostics);
+          });
+        },
+      );
+    }
+
+    if (mounted) {
+      setState(() {});
+      await _refreshProjectFiles();
+    }
+  }
+
   Future<void> _cleanupSafely(
     Future<void> Function() cleanup,
   ) async {
@@ -123,6 +186,9 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> _releaseEditor() async {
     await _cleanupSafely(() async {
       await _documentSubscription?.cancel();
+    });
+    await _cleanupSafely(() async {
+      await _pathChangesSubscription?.cancel();
     });
     await _cleanupSafely(() async {
       await _diagnosticsSubscription?.cancel();
@@ -276,7 +342,9 @@ class _EditorPageState extends State<EditorPage> {
 
       pendingDocumentSubscription =
           newEngine.documentChanges.listen((updatedDocument) {
-        session.updateDocument(path, updatedDocument);
+        final activePath = _activePath;
+        if (activePath == null) return;
+        session.updateDocument(activePath, updatedDocument);
       });
 
       final previousPath = _activePath;

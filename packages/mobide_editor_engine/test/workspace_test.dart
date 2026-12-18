@@ -437,6 +437,118 @@ void main() {
       expect(store.get('lib/main.dart')?.id, 'document-1');
     });
 
+    test('moves multiple documents and preserves their states', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'original'),
+      );
+      store.update(
+        'lib/main.dart',
+        const EditorDocument(
+          id: 'document-1',
+          text: 'modified',
+          revision: 1,
+        ),
+      );
+      store.open(
+        'lib/helper.dart',
+        const EditorDocument(id: 'document-2', text: 'helper'),
+      );
+
+      store.movePaths({
+        'lib/main.dart': 'src/main.dart',
+        'lib/helper.dart': 'src/helper.dart',
+      });
+
+      expect(store.isOpen('lib/main.dart'), isFalse);
+      expect(store.isOpen('lib/helper.dart'), isFalse);
+      expect(store.get('src/main.dart')?.text, 'modified');
+      expect(store.get('src/main.dart')?.revision, 1);
+      expect(store.isDirty('src/main.dart'), isTrue);
+      expect(store.get('src/helper.dart')?.text, 'helper');
+      expect(store.isDirty('src/helper.dart'), isFalse);
+    });
+
+    test('keeps all documents unchanged when a source is missing', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'content'),
+      );
+
+      expect(
+        () => store.movePaths({
+          'lib/main.dart': 'src/main.dart',
+          'lib/missing.dart': 'src/missing.dart',
+        }),
+        throwsStateError,
+      );
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.isOpen('src/main.dart'), isFalse);
+    });
+
+    test('rejects duplicate batch destinations', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'one'),
+      );
+      store.open(
+        'lib/helper.dart',
+        const EditorDocument(id: 'document-2', text: 'two'),
+      );
+
+      expect(
+        () => store.movePaths({
+          'lib/main.dart': 'src/shared.dart',
+          'lib/helper.dart': 'src/shared.dart',
+        }),
+        throwsArgumentError,
+      );
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.isOpen('lib/helper.dart'), isTrue);
+      expect(store.isOpen('src/shared.dart'), isFalse);
+    });
+
+    test('rejects duplicate normalized batch sources', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'content'),
+      );
+
+      expect(
+        () => store.movePaths({
+          'lib/main.dart': 'src/main.dart',
+          'lib//main.dart': 'src/other.dart',
+        }),
+        throwsArgumentError,
+      );
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.isOpen('src/main.dart'), isFalse);
+    });
+
+    test('rejects batch destinations occupied by open documents', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'one'),
+      );
+      store.open(
+        'src/main.dart',
+        const EditorDocument(id: 'document-2', text: 'two'),
+      );
+
+      expect(
+        () => store.movePaths({
+          'lib/main.dart': 'src/main.dart',
+        }),
+        throwsStateError,
+      );
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.isOpen('src/main.dart'), isTrue);
+    });
+
     test('clear protects documents with unsaved changes', () {
       store.open(
         'lib/main.dart',

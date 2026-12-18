@@ -11,12 +11,18 @@ class SafWorkspaceEntry {
     required this.name,
     required this.isDirectory,
     required this.relativePath,
+    this.length = 0,
+    this.lastModified = 0,
+    this.mimeType,
   });
 
   final String uri;
   final String name;
   final bool isDirectory;
   final String relativePath;
+  final int length;
+  final int lastModified;
+  final String? mimeType;
 }
 
 abstract interface class SafWorkspaceGateway {
@@ -53,11 +59,71 @@ abstract interface class SafWorkspaceGateway {
   Future<void> delete(String uri);
 }
 
+abstract interface class SafFileManagerGateway {
+  Future<List<SafWorkspaceEntry>> listChildren(String directoryUri);
 
-class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
+  Future<SafWorkspaceEntry?> stat(String uri);
+
+  Future<SafWorkspaceEntry> createDirectory(
+    String parentUri,
+    String name,
+  );
+  Future<SafWorkspaceEntry> createFile(
+    String parentUri,
+    String name,
+    String content,
+  );
+
+  Future<SafWorkspaceEntry> rename(
+    String uri,
+    String newName,
+  );
+
+  Future<SafWorkspaceEntry> copy(
+    String uri,
+    String destinationDirectoryUri,
+  );
+
+  Future<SafWorkspaceEntry> move(
+    String uri,
+    String destinationDirectoryUri,
+  );
+}
+
+class SafGatewayCopyRecoveryException implements Exception {
+  const SafGatewayCopyRecoveryException({
+    required this.operationError,
+    required this.recoveryError,
+  });
+
+  final Object operationError;
+  final Object recoveryError;
+
+  @override
+  String toString() =>
+      'Copy failed: $operationError; destination cleanup failed: $recoveryError';
+}
+
+class PluginSafWorkspaceGateway
+    implements SafWorkspaceGateway, SafFileManagerGateway {
   PluginSafWorkspaceGateway({Saf? saf}) : _saf = saf ?? Saf();
 
   final Saf _saf;
+
+  SafWorkspaceEntry _mapDocument(
+    SafDocumentFile file, {
+    required String relativePath,
+  }) {
+    return SafWorkspaceEntry(
+      uri: file.uri,
+      name: file.name,
+      isDirectory: file.isDir,
+      relativePath: relativePath,
+      length: file.length,
+      lastModified: file.lastModified,
+      mimeType: file.mimeType,
+    );
+  }
 
   @override
   Future<SafWorkspaceEntry?> pickDirectory() async {
@@ -67,12 +133,7 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
     );
     if (directory == null) return null;
 
-    return SafWorkspaceEntry(
-      uri: directory.uri,
-      name: directory.name,
-      isDirectory: true,
-      relativePath: '',
-    );
+    return _mapDocument(directory, relativePath: '');
   }
 
   @override
@@ -92,13 +153,34 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
   @override
   Stream<SafWorkspaceEntry> walk(String rootUri) async* {
     await for (final entry in _saf.walk(rootUri)) {
-      yield SafWorkspaceEntry(
-        uri: entry.file.uri,
-        name: entry.file.name,
-        isDirectory: entry.file.isDir,
+      yield _mapDocument(
+        entry.file,
         relativePath: entry.relativePath,
       );
     }
+  }
+
+  @override
+  Future<List<SafWorkspaceEntry>> listChildren(
+    String directoryUri,
+  ) async {
+    final entries = await _saf.list(directoryUri);
+    return List<SafWorkspaceEntry>.unmodifiable(
+      entries.map(
+        (file) => _mapDocument(
+          file,
+          relativePath: file.name,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Future<SafWorkspaceEntry?> stat(String uri) async {
+    final file = await _saf.stat(uri);
+    if (file == null) return null;
+
+    return _mapDocument(file, relativePath: file.name);
   }
 
   @override
@@ -109,10 +191,8 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
     final file = await _saf.child(rootUri, pathSegments);
     if (file == null) return null;
 
-    return SafWorkspaceEntry(
-      uri: file.uri,
-      name: file.name,
-      isDirectory: file.isDir,
+    return _mapDocument(
+      file,
       relativePath: pathSegments.join('/'),
     );
   }
@@ -126,6 +206,20 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
 
     final directory = await _saf.mkdirp(rootUri, pathSegments);
     return directory.uri;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createDirectory(
+    String parentUri,
+    String name,
+  ) async {
+    final existing = await _saf.child(parentUri, [name]);
+    if (existing != null) {
+      throw StateError('An item with this name already exists: $name');
+    }
+
+    final directory = await _saf.mkdirp(parentUri, [name]);
+    return _mapDocument(directory, relativePath: name);
   }
 
   @override
@@ -177,12 +271,133 @@ class PluginSafWorkspaceGateway implements SafWorkspaceGateway {
       );
     }
 
-    return SafWorkspaceEntry(
-      uri: created.uri,
-      name: created.name,
-      isDirectory: false,
-      relativePath: fileName,
+    return _mapDocument(created, relativePath: fileName);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createFile(
+    String parentUri,
+    String name,
+    String content,
+  ) {
+    return createText(parentUri, name, content);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> rename(
+    String uri,
+    String newName,
+  ) async {
+    final renamed = await _saf.rename(uri, newName);
+    return _mapDocument(renamed, relativePath: newName);
+  }
+
+  static int _temporaryDirectoryCounter = 0;
+
+  String _nextTemporaryDirectoryName() {
+    final timestamp = DateTime.now().microsecondsSinceEpoch;
+    final counter = _temporaryDirectoryCounter++;
+    return '.mobide-copy-$timestamp-$counter';
+  }
+
+  Future<SafDocumentFile> _copySafDocument(
+    SafDocumentFile source,
+    String destinationDirectoryUri,
+  ) async {
+    final existing = await _saf.child(
+      destinationDirectoryUri,
+      [source.name],
     );
+
+    if (existing != null) {
+      throw StateError(
+        'An item with this name already exists: ${source.name}',
+      );
+    }
+
+    if (!source.isDir) {
+      final stream = await _saf.readFileStream(source.uri);
+      return _saf.writeFileStream(
+        destinationDirectoryUri,
+        source.name,
+        source.mimeType ?? 'application/octet-stream',
+        stream,
+        overwrite: false,
+      );
+    }
+
+    final temporaryName = _nextTemporaryDirectoryName();
+    final temporaryDirectory = await _saf.mkdirp(
+      destinationDirectoryUri,
+      [temporaryName],
+    );
+
+    // Never clean up a directory unless its returned name proves that
+    // mkdirp created the uniquely named temporary directory we requested.
+    if (temporaryDirectory.name != temporaryName) {
+      throw StateError(
+        'Temporary directory name collision: $temporaryName',
+      );
+    }
+
+    try {
+      final children = await _saf.list(source.uri);
+
+      for (final child in children) {
+        await _copySafDocument(child, temporaryDirectory.uri);
+      }
+
+      // Publish the directory only after every descendant was copied.
+      return await _saf.rename(
+        temporaryDirectory.uri,
+        source.name,
+      );
+    } catch (error, stackTrace) {
+      try {
+        await _saf.delete(temporaryDirectory.uri);
+      } catch (recoveryError) {
+        throw SafGatewayCopyRecoveryException(
+          operationError: error,
+          recoveryError: recoveryError,
+        );
+      }
+
+      Error.throwWithStackTrace(error, stackTrace);
+    }
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copy(
+    String uri,
+    String destinationDirectoryUri,
+  ) async {
+    final source = await _saf.stat(uri);
+    if (source == null) {
+      throw StateError('Source item does not exist: $uri');
+    }
+
+    final destination = await _saf.stat(destinationDirectoryUri);
+    if (destination == null || !destination.isDir) {
+      throw StateError(
+        'Copy destination is not a directory: $destinationDirectoryUri',
+      );
+    }
+
+    final copied = await _copySafDocument(
+      source,
+      destinationDirectoryUri,
+    );
+
+    return _mapDocument(copied, relativePath: copied.name);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> move(
+    String uri,
+    String destinationDirectoryUri,
+  ) async {
+    final moved = await _saf.moveTo(uri, destinationDirectoryUri);
+    return _mapDocument(moved, relativePath: moved.name);
   }
 
   @override
