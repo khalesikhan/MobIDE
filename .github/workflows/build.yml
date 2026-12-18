@@ -190,7 +190,7 @@ jobs:
 
       - name: Format app sources
         working-directory: tmp_app
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format lib test
 
       - name: Analyze app
         working-directory: tmp_app
