@@ -364,6 +364,79 @@ void main() {
       expect(store.isOpen('lib/main.dart'), isFalse);
     });
 
+    test('moves a document and preserves its dirty state', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'original'),
+      );
+      store.update(
+        'lib/main.dart',
+        const EditorDocument(
+          id: 'document-1',
+          text: 'modified',
+          revision: 1,
+        ),
+      );
+
+      store.movePath('lib/main.dart', 'src/main.dart');
+
+      expect(store.isOpen('lib/main.dart'), isFalse);
+      expect(store.isOpen('src/main.dart'), isTrue);
+      expect(store.get('src/main.dart')?.id, 'document-1');
+      expect(store.get('src/main.dart')?.text, 'modified');
+      expect(store.isDirty('src/main.dart'), isTrue);
+    });
+
+    test('preserves a clean document when moving its path', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'content'),
+      );
+
+      store.movePath('lib/main.dart', 'src/main.dart');
+
+      expect(store.isOpen('src/main.dart'), isTrue);
+      expect(store.isDirty('src/main.dart'), isFalse);
+    });
+
+    test('rejects moving onto another open document', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'one'),
+      );
+      store.open(
+        'src/main.dart',
+        const EditorDocument(id: 'document-2', text: 'two'),
+      );
+
+      expect(
+        () => store.movePath('lib/main.dart', 'src/main.dart'),
+        throwsStateError,
+      );
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.isOpen('src/main.dart'), isTrue);
+    });
+
+    test('rejects moving a document that is not open', () {
+      expect(
+        () => store.movePath('lib/missing.dart', 'src/missing.dart'),
+        throwsStateError,
+      );
+    });
+
+    test('treats moving a document to the same path as a no-op', () {
+      store.open(
+        'lib/main.dart',
+        const EditorDocument(id: 'document-1', text: 'content'),
+      );
+
+      store.movePath('lib/main.dart', 'lib/main.dart');
+
+      expect(store.isOpen('lib/main.dart'), isTrue);
+      expect(store.get('lib/main.dart')?.id, 'document-1');
+    });
+
     test('clear protects documents with unsaved changes', () {
       store.open(
         'lib/main.dart',

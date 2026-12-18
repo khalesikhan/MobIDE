@@ -120,6 +120,38 @@ class OpenDocumentStore implements OpenDocumentReader {
     return _documents.remove(normalizedPath);
   }
 
+  /// Moves an open document and its saved baseline to another workspace path.
+  ///
+  /// The document identity and its dirty state are preserved.
+  void movePath(String oldPath, String newPath) {
+    final sourcePath = normalizeWorkspacePath(oldPath);
+    final destinationPath = normalizeWorkspacePath(newPath);
+    final document = _documents[sourcePath];
+
+    if (document == null) {
+      throw StateError('Document is not open: $sourcePath');
+    }
+
+    if (sourcePath == destinationPath) {
+      return;
+    }
+
+    if (_documents.containsKey(destinationPath)) {
+      throw StateError('Document is already open: $destinationPath');
+    }
+
+    final savedText = _savedTexts[sourcePath];
+    if (savedText == null) {
+      throw StateError('Saved baseline is missing: $sourcePath');
+    }
+
+    _documents.remove(sourcePath);
+    _savedTexts.remove(sourcePath);
+
+    _documents[destinationPath] = document;
+    _savedTexts[destinationPath] = savedText;
+  }
+
   void clear({bool discardChanges = false}) {
     final hasUnsavedChanges = _documents.entries.any(
       (entry) => entry.value.text != _savedTexts[entry.key],
