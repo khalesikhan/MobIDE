@@ -173,6 +173,7 @@ class SafProjectRepository {
     if (gateway is! SafFileManagerGateway) {
       throw UnsupportedError('Project folder creation is not supported.');
     }
+    final fileManager = gateway as SafFileManagerGateway;
 
     final folderName = projectName
         .trim()
@@ -213,7 +214,7 @@ class SafProjectRepository {
       }
 
       try {
-        final remaining = await gateway.stat(directory.uri);
+        final remaining = await fileManager.stat(directory.uri);
         if (remaining == null) return null;
         return cleanupError ??
             StateError('The incomplete project folder still exists.');
@@ -226,26 +227,26 @@ class SafProjectRepository {
     }
 
     try {
-      createdDirectory = await gateway.createDirectory(
+      final directory = await fileManager.createDirectory(
         location.uri,
         folderName,
       );
+      createdDirectory = directory;
 
-      if (!createdDirectory.isDirectory ||
-          createdDirectory.name != folderName) {
+      if (!directory.isDirectory || directory.name != folderName) {
         throw StateError(
           'The storage provider did not create the requested project folder.',
         );
       }
 
-      createdFile = await _gateway.createText(
-        createdDirectory.uri,
+      final file = await _gateway.createText(
+        directory.uri,
         language.initialFileName,
         language.initialContent,
       );
+      createdFile = file;
 
-      if (createdFile.isDirectory ||
-          createdFile.name != language.initialFileName) {
+      if (file.isDirectory || file.name != language.initialFileName) {
         throw StateError(
           'The initial project file was not created correctly.',
         );
