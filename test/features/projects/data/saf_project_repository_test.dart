@@ -23,7 +23,7 @@ void main() {
     expect(await repository.loadRecentProjects(), isEmpty);
   });
 
-  test('creates Dart main.dart and remembers the entered project name',
+  test('creates a dedicated project folder under the selected location',
       () async {
     final location = await repository.pickProjectLocation();
 
@@ -34,13 +34,23 @@ void main() {
     );
 
     expect(record.name, 'My Dart App');
-    expect(gateway.createdFiles['content://mobide/project/main.dart'],
-        contains("void main()"));
-    expect((await repository.loadRecentProjects()).single.name, 'My Dart App');
+    expect(record.uri, 'content://mobide/project/my_dart_app');
+    expect(
+      gateway.createdFiles[
+          'content://mobide/project/my_dart_app/main.dart'],
+      contains("void main()"),
+    );
+    expect((await repository.loadRecentProjects()).single.uri, record.uri);
   });
 
-  test('does not overwrite an existing main.dart', () async {
-    gateway.createdFiles['content://mobide/project/main.dart'] = 'existing';
+  test('does not create a project when its folder already exists', () async {
+    gateway.directories['content://mobide/project/existing'] =
+        SafWorkspaceEntry(
+      uri: 'content://mobide/project/existing',
+      name: 'existing',
+      isDirectory: true,
+      relativePath: 'existing',
+    );
 
     final location = await repository.pickProjectLocation();
 
@@ -54,8 +64,8 @@ void main() {
     );
 
     expect(
-      gateway.createdFiles['content://mobide/project/main.dart'],
-      'existing',
+      gateway.directories.containsKey('content://mobide/project/existing'),
+      isTrue,
     );
     expect(await repository.loadRecentProjects(), isEmpty);
   });
@@ -108,6 +118,33 @@ void main() {
     );
 
     expect(gateway.createdFiles, isEmpty);
+    expect(
+      gateway.directories.containsKey(
+        'content://mobide/project/rollback_test',
+      ),
+      isFalse,
+    );
+  });
+
+  test('reports recovery failure when an incomplete project folder remains',
+      () async {
+    preferences.failWrites = true;
+    const projectUri = 'content://mobide/project/rollback_recovery';
+    gateway.failDeleteUri = projectUri;
+    final location = await repository.pickProjectLocation();
+
+    await expectLater(
+      repository.createProject(
+        name: 'Rollback Recovery',
+        location: location!,
+        languageId: 'dart',
+      ),
+      throwsA(isA<SafProjectCreationRecoveryException>()),
+    );
+
+    expect(gateway.directories.containsKey(projectUri), isTrue);
+    expect(gateway.createdFiles, isEmpty);
+    expect(await repository.loadRecentProjects(), isEmpty);
   });
 
   test('returns null when the user cancels folder selection', () async {
@@ -317,11 +354,14 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     List<String> pathSegments,
   ) async {
     final fileName = pathSegments.join('/');
-    final content = createdFiles['$rootUri/$fileName'];
-    if (content == null) return null;
+    final uri = '$rootUri/$fileName';
+    final directory = directories[uri];
+    if (directory != null) return directory;
+
+    if (!createdFiles.containsKey(uri)) return null;
 
     return SafWorkspaceEntry(
-      uri: '$rootUri/$fileName',
+      uri: uri,
       name: pathSegments.last,
       isDirectory: false,
       relativePath: fileName,
@@ -406,6 +446,9 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     String name,
   ) async {
     final uri = '$parentUri/$name';
+    if (directories.containsKey(uri) || createdFiles.containsKey(uri)) {
+      throw StateError('An item with this name already exists: $name');
+    }
     final entry = SafWorkspaceEntry(
       uri: uri,
       name: name,
@@ -475,8 +518,14 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   Future<void> delete(String uri) async {
     if (failDeleteUri == uri) throw StateError('Simulated delete failure.');
     deletionOrder.add(uri);
-    createdFiles.remove(uri);
-    directories.remove(uri);
+
+    createdFiles.removeWhere(
+      (path, _) => path == uri || path.startsWith('$uri/'),
+    );
+    directories.removeWhere(
+      (path, _) => path == uri || path.startsWith('$uri/'),
+    );
+
     if (selectedDirectory?.uri == uri) selectedDirectory = null;
   }
 }

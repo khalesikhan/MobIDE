@@ -233,8 +233,32 @@ class PluginSafWorkspaceGateway
       throw StateError('An item with this name already exists: $name');
     }
 
-    final directory = await _saf.mkdirp(parentUri, [name]);
-    return _mapDocument(directory, relativePath: name);
+    final directoryUri = await _createExclusiveDirectory(
+      parentUri: parentUri,
+      name: name,
+    );
+
+    try {
+      final directory = await _saf.stat(directoryUri);
+      if (directory == null || !directory.isDir || directory.name != name) {
+        throw StateError(
+          'The storage provider did not create the requested directory.',
+        );
+      }
+
+      return _mapDocument(directory, relativePath: name);
+    } catch (error, stackTrace) {
+      try {
+        await _saf.delete(directoryUri);
+      } catch (recoveryError) {
+        throw SafGatewayCopyRecoveryException(
+          operationError: error,
+          recoveryError: recoveryError,
+        );
+      }
+
+      Error.throwWithStackTrace(error, stackTrace);
+    }
   }
 
   @override

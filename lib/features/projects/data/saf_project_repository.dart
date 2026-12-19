@@ -84,6 +84,20 @@ enum ProjectDeletionResult {
   deletedButRecentCleanupFailed,
 }
 
+class SafProjectCreationRecoveryException implements Exception {
+  const SafProjectCreationRecoveryException({
+    required this.operationError,
+    required this.recoveryError,
+  });
+
+  final Object operationError;
+  final Object recoveryError;
+
+  @override
+  String toString() =>
+      'Project creation failed: $operationError; cleanup failed: $recoveryError';
+}
+
 class SafProjectRepository {
   SafProjectRepository({
     SafWorkspaceGateway? gateway,
@@ -140,17 +154,7 @@ class SafProjectRepository {
     required SafWorkspaceEntry location,
     required String languageId,
   }) async {
-    final projectName = name.trim();
-
-    if (projectName.isEmpty ||
-        projectName == '.' ||
-        projectName == '..' ||
-        projectName.length > 50 ||
-        projectName.contains('/') ||
-        projectName.contains(String.fromCharCode(92)) ||
-        RegExp(r'[\x00-\x1F]').hasMatch(projectName)) {
-      throw ArgumentError.value(name, 'name', 'Invalid project name.');
-    }
+    final projectName = _validateProjectName(name);
 
     if (!location.isDirectory) {
       throw ArgumentError.value(location, 'location', 'A folder is required.');
@@ -161,40 +165,95 @@ class SafProjectRepository {
       throw StateError('This programming language is not available yet.');
     }
 
-    final hasAccess = await _gateway.hasPersistedAccess(location.uri);
-    if (!hasAccess) {
+    if (!await _gateway.hasPersistedAccess(location.uri)) {
       throw StateError('The selected project folder is no longer accessible.');
     }
 
-    final existing = await _gateway.child(
-      location.uri,
-      [language.initialFileName],
-    );
-
-    if (existing != null) {
-      throw StateError(
-        'The initial file already exists: ${language.initialFileName}',
-      );
+    final gateway = _gateway;
+    if (gateway is! SafFileManagerGateway) {
+      throw UnsupportedError('Project folder creation is not supported.');
     }
 
-    final created = await _gateway.createText(
-      location.uri,
-      language.initialFileName,
-      language.initialContent,
-    );
+    final folderName = projectName
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r'\s+'), '_');
 
-    if (created.isDirectory ||
-        created.name != language.initialFileName) {
+    final existing = await _gateway.child(location.uri, [folderName]);
+    if (existing != null) {
+      throw StateError('A project folder with this name already exists.');
+    }
+
+    SafWorkspaceEntry? createdDirectory;
+    SafWorkspaceEntry? createdFile;
+
+    Future<Object?> cleanupCreatedProject() async {
+      final directory = createdDirectory;
+      if (directory == null) return null;
+
+      Object? cleanupError;
+
       try {
-        await _gateway.delete(created.uri);
-      } catch (_) {}
-      throw StateError('The initial project file was not created correctly.');
+        final file = createdFile ??
+            await _gateway.child(
+              directory.uri,
+              [language.initialFileName],
+            );
+        if (file != null) {
+          await _gateway.delete(file.uri);
+        }
+      } catch (error) {
+        cleanupError = error;
+      }
+
+      try {
+        await _gateway.delete(directory.uri);
+      } catch (error) {
+        cleanupError ??= error;
+      }
+
+      try {
+        final remaining = await gateway.stat(directory.uri);
+        if (remaining == null) return null;
+        return cleanupError ??
+            StateError('The incomplete project folder still exists.');
+      } catch (verificationError) {
+        return StateError(
+          'Could not verify project cleanup ($verificationError); '
+          'cleanup error: $cleanupError',
+        );
+      }
     }
 
     try {
+      createdDirectory = await gateway.createDirectory(
+        location.uri,
+        folderName,
+      );
+
+      if (!createdDirectory.isDirectory ||
+          createdDirectory.name != folderName) {
+        throw StateError(
+          'The storage provider did not create the requested project folder.',
+        );
+      }
+
+      createdFile = await _gateway.createText(
+        createdDirectory.uri,
+        language.initialFileName,
+        language.initialContent,
+      );
+
+      if (createdFile.isDirectory ||
+          createdFile.name != language.initialFileName) {
+        throw StateError(
+          'The initial project file was not created correctly.',
+        );
+      }
+
       final record = SafProjectRecord(
         name: projectName,
-        uri: location.uri,
+        uri: createdDirectory.uri,
         lastOpenedAt: DateTime.now(),
         hasAccess: true,
       );
@@ -206,11 +265,15 @@ class SafProjectRepository {
       await _writeRecords(records.take(_maximumRecentProjects).toList());
       return record;
     } catch (error, stackTrace) {
-      try {
-        await _gateway.delete(created.uri);
-      } catch (_) {
-        // Preserve the original persistence error.
+      final cleanupError = await cleanupCreatedProject();
+
+      if (cleanupError != null) {
+        throw SafProjectCreationRecoveryException(
+          operationError: error,
+          recoveryError: cleanupError,
+        );
       }
+
       Error.throwWithStackTrace(error, stackTrace);
     }
   }
