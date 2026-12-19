@@ -66,11 +66,109 @@ jobs:
         working-directory: packages/mobide_editor_flutter
         run: flutter test
 
+  create-flutter-template:
+    name: Generate Flutter 3.50.3 project template
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.3'
+
+      - name: Show Flutter and Dart versions
+        run: |
+          flutter --version
+          dart --version
+
+      - name: Enable all template platforms
+        run: |
+          flutter config --enable-web --enable-windows-desktop --enable-linux-desktop --enable-macos-desktop
+
+      - name: Generate and validate six-platform template
+        run: |
+          flutter create --no-pub --template=app --platforms=android,ios,web,windows,linux,macos --project-name=mobide_template --org=com.example --empty tmp_flutter_template
+
+          python3 - <<'PYTHON'
+          from pathlib import Path
+
+          root = Path("tmp_flutter_template")
+          required = [
+              "pubspec.yaml",
+              ".metadata",
+              "analysis_options.yaml",
+              "lib/main.dart",
+              "android/app/src/main/AndroidManifest.xml",
+              "android/gradlew",
+              "android/gradle/wrapper/gradle-wrapper.jar",
+              "ios/Runner.xcodeproj/project.pbxproj",
+              "web/index.html",
+              "windows/CMakeLists.txt",
+              "windows/runner/main.cpp",
+              "linux/CMakeLists.txt",
+              "linux/runner/main.cc",
+              "macos/Runner.xcodeproj/project.pbxproj",
+          ]
+
+          missing = [item for item in required if not (root / item).is_file()]
+          platforms = ["android", "ios", "web", "windows", "linux", "macos"]
+          missing_dirs = [name for name in platforms if not (root / name).is_dir()]
+
+          if missing or missing_dirs:
+              if missing:
+                  print("Missing required files:", *missing, sep="\n- ")
+              if missing_dirs:
+                  print("Missing platform directories:", *missing_dirs, sep="\n- ")
+              raise SystemExit("Flutter template validation failed.")
+
+          files = []
+          total_size = 0
+          largest = (0, "")
+
+          for item in root.rglob("*"):
+              if item.is_symlink():
+                  raise SystemExit(f"Unexpected symbolic link: {item}")
+              if item.is_file():
+                  size = item.stat().st_size
+                  relative = item.relative_to(root).as_posix()
+                  files.append(relative)
+                  total_size += size
+                  if size > largest[0]:
+                      largest = (size, relative)
+
+          print("Template validation: SUCCESS")
+          print("Platforms:", ", ".join(platforms))
+          print("File count:", len(files))
+          print("Total uncompressed bytes:", total_size)
+          print("Largest file:", largest[1], largest[0], "bytes")
+          PYTHON
+
+          mkdir -p dist
+          cd tmp_flutter_template
+          zip -qr "$GITHUB_WORKSPACE/dist/flutter-template-3.50.3.zip" .
+          cd "$GITHUB_WORKSPACE"
+          unzip -t dist/flutter-template-3.50.3.zip
+          ls -lh dist/flutter-template-3.50.3.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flutter-template-3.50.3
+          path: dist/flutter-template-3.50.3.zip
+          if-no-files-found: error
+          retention-days: 7
+
   build:
-    needs: test-editor-engine
+    needs: [test-editor-engine, create-flutter-template]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: flutter-template-3.50.3
+          path: assets/templates
+
 
       - uses: actions/setup-java@v4
         with:
@@ -125,6 +223,7 @@ jobs:
               "",
               "  assets:",
               "    - assets/images/",
+              "    - assets/templates/",
               "",
               "  fonts:",
               "    - family: Vazirmatn",
