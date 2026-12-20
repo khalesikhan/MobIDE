@@ -249,6 +249,7 @@ jobs:
           flutter pub add flutter_localizations --sdk=flutter
           flutter pub add material_ui
           flutter pub add intl
+          flutter pub add archive:^4.7.1
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2
           flutter pub add mobide_saf_native --path ../packages/mobide_saf_native

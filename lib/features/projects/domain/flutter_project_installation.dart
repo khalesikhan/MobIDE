@@ -1,0 +1,63 @@
+import 'dart:typed_data';
+
+/// User-provided and normalized metadata for a new Flutter project.
+class ProjectMetadata {
+  const ProjectMetadata({
+    required this.displayName,
+    required this.directoryName,
+    required this.packageName,
+    required this.organization,
+  });
+
+  final String displayName;
+  final String directoryName;
+  final String packageName;
+  final String organization;
+}
+
+/// Stable installation error codes.
+/// UI layers must map these values to localized messages.
+enum ProjectInstallError {
+  invalidMetadata,
+  templateUnavailable,
+  invalidTemplate,
+  destinationUnavailable,
+  destinationConflict,
+  storageFailure,
+  verificationFailed,
+  recentRegistrationFailed,
+  cancelled,
+  unknown,
+}
+
+/// Result of a Flutter project installation.
+class ProjectInstallResult {
+  const ProjectInstallResult.success({
+    required this.projectName,
+    required this.projectUri,
+  }) : error = null;
+
+  const ProjectInstallResult.failure(this.error)
+      : projectName = null,
+        projectUri = null;
+
+  final String? projectName;
+  final String? projectUri;
+  final ProjectInstallError? error;
+
+  bool get isSuccess => error == null;
+}
+
+/// Provides the bundled Flutter project template as ZIP bytes.
+abstract interface class FlutterTemplateSource {
+  Future<Uint8List> loadTemplate();
+}
+
+/// Coordinates the complete Flutter project installation process.
+abstract interface class FlutterProjectInstaller {
+  Future<ProjectInstallResult> install(
+    ProjectMetadata metadata, {
+    required String destinationDirectoryUri,
+    void Function(double progress)? onProgress,
+  });
+}
