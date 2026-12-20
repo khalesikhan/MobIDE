@@ -68,6 +68,14 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
       var totalFileBytes = 0;
 
       for (final entry in archive.files) {
+        if (entry.rawContent is ZipFile &&
+            (((entry.rawContent)! as ZipFile).flags & 0x0001) != 0) {
+          return _invalid(
+            FlutterTemplateError.encryptedArchive,
+            archive.files.length,
+          );
+        }
+
         if (entry.isSymbolicLink) {
           return _invalid(
             FlutterTemplateError.unsupportedEntry,
@@ -125,6 +133,14 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
         if (totalFileBytes > maxTotalFileBytes) {
           return _invalid(
             FlutterTemplateError.archiveTooLarge,
+            archive.files.length,
+          );
+        }
+
+        final content = entry.content;
+        if (content.length != entry.size) {
+          return _invalid(
+            FlutterTemplateError.invalidArchive,
             archive.files.length,
           );
         }

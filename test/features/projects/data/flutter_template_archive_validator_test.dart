@@ -281,7 +281,7 @@ void main() {
 
     test('rejects a missing required file', () {
       final files = requiredFiles.where((path) => path != 'web/index.html');
-      final bytes = createZip(files: files.toList());
+      final bytes = createZip(files: files.toList(), directories: ['web']);
 
       expect(
         validator.validate(bytes).error,
