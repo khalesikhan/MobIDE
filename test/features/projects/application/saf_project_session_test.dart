@@ -652,3 +652,4 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
 
     return _entry(destination);
   }
+}
