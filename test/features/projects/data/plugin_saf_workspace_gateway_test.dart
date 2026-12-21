@@ -6,6 +6,7 @@ import 'package:saf/saf.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late SafPlatform originalPlatform;
   late _FakeSafPlatform platform;
   late PluginSafWorkspaceGateway gateway;
