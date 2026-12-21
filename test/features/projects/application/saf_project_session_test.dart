@@ -1,3 +1,4 @@
+import 'dart:typed_data';
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +10,7 @@ import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 void main() {
   late _MemoryWorkspaceFileSystem fileSystem;
+  late _MemorySafFileManagerGateway gateway;
   late SafProjectSession session;
 
   setUp(() {
@@ -17,12 +19,13 @@ void main() {
       'README.md': '# MobIDE',
     });
 
+    gateway = _MemorySafFileManagerGateway(
+      files: fileSystem.files,
+      directories: {'lib', 'assets'},
+    );
     final fileManager = SafFileManagerService(
       rootUri: _MemorySafFileManagerGateway.rootUri,
-      gateway: _MemorySafFileManagerGateway(
-        files: fileSystem.files,
-        directories: {'lib', 'assets'},
-      ),
+      gateway: gateway,
     );
 
     session = SafProjectSession(
@@ -208,6 +211,46 @@ void main() {
     ]);
   });
 
+  test('preserves binary file bytes and MIME when renaming its parent directory', () async {
+    final manager = session.fileManager!;
+    final originalBytes = Uint8List.fromList([0, 1, 127, 128, 255]);
+
+    await manager.createFileBytes(
+      'assets',
+      'template.zip',
+      originalBytes,
+      mimeType: 'application/zip',
+    );
+
+    await manager.rename('assets', 'resources');
+
+    final entries = await manager.listDirectory('resources');
+    final renamedFile = entries.single;
+
+    expect(renamedFile.name, 'template.zip');
+    expect(renamedFile.relativePath, 'resources/template.zip');
+    expect(renamedFile.length, originalBytes.length);
+    expect(renamedFile.mimeType, 'application/zip');
+    expect(
+      (await manager.getProperties('resources/template.zip')).uri,
+      renamedFile.uri,
+    );
+    await expectLater(
+      manager.getProperties('assets/template.zip'),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(
+      gateway.binaryFiles['resources/template.zip'],
+      orderedEquals(originalBytes),
+    );
+    expect(gateway.binaryFiles.containsKey('assets/template.zip'), isFalse);
+    expect(
+      gateway.binaryMimeTypes['resources/template.zip'],
+      'application/zip',
+    );
+  });
+
   test('does not open a document when the session closes during read',
       () async {
     final completer = Completer<String>();
@@ -328,6 +371,9 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
   final Map<String, String> files;
   final Set<String> directories;
 
+  final Map<String, Uint8List> binaryFiles = {};
+  final Map<String, String> binaryMimeTypes = {};
+
   String _path(String uri) {
     if (!uri.startsWith(rootUri)) {
       throw ArgumentError.value(uri, 'uri');
@@ -344,19 +390,31 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
 
   String _name(String path) => path.split('/').last;
 
-  Set<String> _allPaths() => {...directories, ...files.keys};
+  Set<String> _allPaths() => {
+        ...directories,
+        ...files.keys,
+        ...binaryFiles.keys,
+      };
 
   SafWorkspaceEntry _entry(String path) {
     final isDirectory = directories.contains(path);
-    if (!isDirectory && !files.containsKey(path)) {
+    final isBinary = binaryFiles.containsKey(path);
+
+    if (!isDirectory && !files.containsKey(path) && !isBinary) {
       throw StateError('Missing fake item: $path');
     }
+
     return SafWorkspaceEntry(
       uri: _uri(path),
       name: _name(path),
       isDirectory: isDirectory,
       relativePath: path,
-      length: files[path]?.length ?? 0,
+      length: isDirectory
+          ? 0
+          : isBinary
+              ? binaryFiles[path]!.length
+              : files[path]!.length,
+      mimeType: isBinary ? binaryMimeTypes[path] : null,
     );
   }
 
@@ -386,7 +444,10 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
   }
 
   @override
-  Future<SafWorkspaceEntry> createDirectory(String parentUri, String name) async {
+  Future<SafWorkspaceEntry> createDirectory(
+    String parentUri,
+    String name,
+  ) async {
     final parent = _path(parentUri);
     final path = parent.isEmpty ? name : '$parent/$name';
     if (_allPaths().contains(path)) {
@@ -412,31 +473,71 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
   }
 
   @override
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final parent = _path(parentUri);
+    final path = parent.isEmpty ? name : '$parent/$name';
+    if (_allPaths().contains(path)) {
+      throw StateError('Already exists: $path');
+    }
+
+    binaryFiles[path] = Uint8List.fromList(bytes);
+    binaryMimeTypes[path] = mimeType;
+    return _entry(path);
+  }
+
+  @override
   Future<SafWorkspaceEntry> rename(String uri, String newName) async {
     final source = _path(uri);
     final parent = _parent(source);
-    final destination = parent.isEmpty ? newName : '$parent/$newName';
+    final destination =
+        parent.isEmpty ? newName : '$parent/$newName';
+
     if (_allPaths().contains(destination)) {
       throw StateError('Already exists: $destination');
     }
 
     final paths = _subtree(source);
-    final fileContents = {
+    final textContents = {
       for (final path in paths)
         if (files.containsKey(path)) path: files[path]!,
+    };
+    final binaryContents = {
+      for (final path in paths)
+        if (binaryFiles.containsKey(path))
+          path: Uint8List.fromList(binaryFiles[path]!),
+    };
+    final mimeTypes = {
+      for (final path in paths)
+        if (binaryMimeTypes.containsKey(path))
+          path: binaryMimeTypes[path]!,
     };
     final directoryPaths = paths.where(directories.contains).toList();
 
     for (final path in paths) {
       files.remove(path);
+      binaryFiles.remove(path);
+      binaryMimeTypes.remove(path);
       directories.remove(path);
     }
+
     for (final path in directoryPaths) {
       directories.add('$destination${path.substring(source.length)}');
     }
-    for (final entry in fileContents.entries) {
-      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    for (final entry in textContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] =
+          entry.value;
     }
+    for (final entry in binaryContents.entries) {
+      final newPath = '$destination${entry.key.substring(source.length)}';
+      binaryFiles[newPath] = entry.value;
+      binaryMimeTypes[newPath] = mimeTypes[entry.key]!;
+    }
+
     return _entry(destination);
   }
 
@@ -445,61 +546,109 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
     final path = _path(uri);
     for (final item in _subtree(path)) {
       files.remove(item);
+      binaryFiles.remove(item);
+      binaryMimeTypes.remove(item);
       directories.remove(item);
     }
   }
 
   @override
-  Future<SafWorkspaceEntry> copy(String uri, String destinationDirectoryUri) async {
+  Future<SafWorkspaceEntry> copy(
+    String uri,
+    String destinationDirectoryUri,
+  ) async {
     final source = _path(uri);
     final parent = _path(destinationDirectoryUri);
-    final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+    final destination =
+        parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+
     if (_allPaths().contains(destination)) {
-        throw StateError('Already exists: $destination');
-      }
+      throw StateError('Already exists: $destination');
+    }
 
     final paths = _subtree(source);
-    final fileContents = {
+    final textContents = {
       for (final path in paths)
         if (files.containsKey(path)) path: files[path]!,
+    };
+    final binaryContents = {
+      for (final path in paths)
+        if (binaryFiles.containsKey(path))
+          path: Uint8List.fromList(binaryFiles[path]!),
+    };
+    final mimeTypes = {
+      for (final path in paths)
+        if (binaryMimeTypes.containsKey(path))
+          path: binaryMimeTypes[path]!,
     };
     final directoryPaths = paths.where(directories.contains).toList();
 
     for (final path in directoryPaths) {
       directories.add('$destination${path.substring(source.length)}');
     }
-    for (final entry in fileContents.entries) {
-      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    for (final entry in textContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] =
+          entry.value;
     }
+    for (final entry in binaryContents.entries) {
+      final newPath = '$destination${entry.key.substring(source.length)}';
+      binaryFiles[newPath] = entry.value;
+      binaryMimeTypes[newPath] = mimeTypes[entry.key]!;
+    }
+
     return _entry(destination);
   }
 
   @override
-  Future<SafWorkspaceEntry> move(String uri, String destinationDirectoryUri) async {
+  Future<SafWorkspaceEntry> move(
+    String uri,
+    String destinationDirectoryUri,
+  ) async {
     final source = _path(uri);
     final parent = _path(destinationDirectoryUri);
-    final destination = parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+    final destination =
+        parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+
     if (_allPaths().contains(destination)) {
-        throw StateError('Already exists: $destination');
-      }
+      throw StateError('Already exists: $destination');
+    }
 
     final paths = _subtree(source);
-    final fileContents = {
+    final textContents = {
       for (final path in paths)
         if (files.containsKey(path)) path: files[path]!,
+    };
+    final binaryContents = {
+      for (final path in paths)
+        if (binaryFiles.containsKey(path))
+          path: Uint8List.fromList(binaryFiles[path]!),
+    };
+    final mimeTypes = {
+      for (final path in paths)
+        if (binaryMimeTypes.containsKey(path))
+          path: binaryMimeTypes[path]!,
     };
     final directoryPaths = paths.where(directories.contains).toList();
 
     for (final path in paths) {
       files.remove(path);
+      binaryFiles.remove(path);
+      binaryMimeTypes.remove(path);
       directories.remove(path);
     }
+
     for (final path in directoryPaths) {
       directories.add('$destination${path.substring(source.length)}');
     }
-    for (final entry in fileContents.entries) {
-      files['$destination${entry.key.substring(source.length)}'] = entry.value;
+    for (final entry in textContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] =
+          entry.value;
     }
+    for (final entry in binaryContents.entries) {
+      final newPath = '$destination${entry.key.substring(source.length)}';
+      binaryFiles[newPath] = entry.value;
+      binaryMimeTypes[newPath] = mimeTypes[entry.key]!;
+    }
+
     return _entry(destination);
   }
-}

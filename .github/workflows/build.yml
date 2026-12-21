@@ -253,34 +253,46 @@ jobs:
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2
           flutter pub add mobide_saf_native --path ../packages/mobide_saf_native
-          SAF_PACKAGE_DIR="$(find "$HOME/.pub-cache/hosted/pub.dev" -maxdepth 1 -type d -name 'saf-2.1.2' -print -quit)"
-          if [ -z "$SAF_PACKAGE_DIR" ]; then
-            echo "::warning::SAF 2.1.2 source directory was not found."
-          else
-            echo "--- SAF package file layout ---"
-            find "$SAF_PACKAGE_DIR" -maxdepth 5 -type f | sort | head -160
-
-            echo "--- SAF plugin metadata ---"
-            sed -n '1,200p' "$SAF_PACKAGE_DIR/pubspec.yaml"
-
-            echo "--- SAF Android implementation files ---"
-            find "$SAF_PACKAGE_DIR/android" -type f -print 2>/dev/null | sort
-
-            echo "--- SAF channel and platform implementation ---"
-            grep -R -n -E -A 8 -B 4 'MethodChannel|BasicMessageChannel|EventChannel|invokeMethod|setMethodCallHandler|SafPlatform|SafDocumentFile' "$SAF_PACKAGE_DIR/lib" "$SAF_PACKAGE_DIR/android" 2>/dev/null || true
-
-            echo "--- SAF model and platform definitions ---"
-            grep -R -n -E -A 12 -B 4 'class SafPlatform|abstract class SafPlatform|class SafDocumentFile|class SafPermission|class SafPersistedPermission|class SafWalk' "$SAF_PACKAGE_DIR/lib" || true
-
-            echo "--- SAF Gateway API signatures ---"
-            grep -R -n -E -A 5 -B 2 'pickDirectory|persistedPermissions|walk|list|stat|child|mkdirp|readFileBytes|writeFileBytes|readFileStream|writeFileStream|rename|moveTo|delete' "$SAF_PACKAGE_DIR/lib" || true
-
-            echo "--- SAF moveTo implementation ---"
-            grep -R -n -A 35 -B 8 'moveTo' "$SAF_PACKAGE_DIR/lib" || true
-          fi
           flutter pub add mobide_editor_flutter --path ../packages/mobide_editor_flutter
           flutter pub add mobide_editor_engine --path ../packages/mobide_editor_engine
           flutter pub add --dev flutter_launcher_icons:^0.14.4
+          SAF_VERSION="$(awk '
+            /^  saf:$/ { in_saf=1; next }
+            in_saf && /^  [^ ]/ { exit }
+            in_saf && /^    version: / {
+              gsub(/"/, "", $2)
+              print $2
+              exit
+            }
+          ' pubspec.lock)"
+          if [ -z "$SAF_VERSION" ]; then
+            echo "::error::Could not determine the resolved SAF version from pubspec.lock."
+            exit 1
+          fi
+          SAF_PACKAGE_DIR="$HOME/.pub-cache/hosted/pub.dev/saf-$SAF_VERSION"
+          if [ ! -d "$SAF_PACKAGE_DIR" ]; then
+            echo "::error::Resolved SAF source directory was not found: $SAF_PACKAGE_DIR"
+            exit 1
+          fi
+          echo "--- Resolved SAF version: $SAF_VERSION ---"
+          echo "--- SAF package file layout ---"
+          find "$SAF_PACKAGE_DIR" -maxdepth 5 -type f | sort | head -160
+          echo "--- SAF plugin metadata ---"
+          sed -n '1,200p' "$SAF_PACKAGE_DIR/pubspec.yaml"
+          echo "--- SAF Android implementation files ---"
+          find "$SAF_PACKAGE_DIR/android" -type f -print 2>/dev/null | sort
+          echo "--- SAF channel and platform implementation ---"
+          grep -R -n -E -A 8 -B 4 'MethodChannel|BasicMessageChannel|EventChannel|invokeMethod|setMethodCallHandler|SafPlatform|SafDocumentFile' "$SAF_PACKAGE_DIR/lib" "$SAF_PACKAGE_DIR/android" 2>/dev/null || true
+          echo "--- SAF model and platform definitions ---"
+          grep -R -n -E -A 12 -B 4 'class SafPlatform|abstract class SafPlatform|class SafDocumentFile|class SafPermission|class SafPersistedPermission|class SafWalk' "$SAF_PACKAGE_DIR/lib" || true
+          echo "--- SAF Gateway API signatures ---"
+          grep -R -n -E -A 5 -B 2 'pickDirectory|persistedPermissions|walk|list|stat|child|mkdirp|readFileBytes|writeFileBytes|readFileStream|writeFileStream|rename|moveTo|delete' "$SAF_PACKAGE_DIR/lib" || true
+          echo "--- SAF writeFileStream implementation ---"
+          grep -R -n -A 100 -B 20 'writeFileStream' "$SAF_PACKAGE_DIR/lib" "$SAF_PACKAGE_DIR/android" 2>/dev/null || true
+          echo "--- SAF native file-write implementation ---"
+          grep -R -n -A 80 -B 20 -E 'writeFileStream|writeFileBytes|openOutputStream|ContentResolver' "$SAF_PACKAGE_DIR/android" 2>/dev/null || true
+          echo "--- SAF moveTo implementation ---"
+          grep -R -n -A 35 -B 8 'moveTo' "$SAF_PACKAGE_DIR/lib" || true
 
           dart run flutter_launcher_icons
 

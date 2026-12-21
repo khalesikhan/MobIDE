@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/application/saf_file_manager_service.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
@@ -89,6 +92,55 @@ void main() {
     expect(gateway.files['lib/models/user.dart'], 'class User {}');
   });
 
+  test('creates binary files without changing their bytes', () async {
+    final bytes = Uint8List.fromList([0, 1, 127, 128, 255, 80, 75]);
+
+    final file = await service.createFileBytes(
+      'assets',
+      'template.zip',
+      bytes,
+      mimeType: 'application/zip',
+    );
+
+    expect(file.name, 'template.zip');
+    expect(file.relativePath, 'assets/template.zip');
+    expect(file.isDirectory, isFalse);
+    expect(file.mimeType, 'application/zip');
+    expect(
+      latin1.encode(gateway.files['assets/template.zip']!),
+      bytes,
+    );
+  });
+
+  test('snapshots binary bytes before asynchronous gateway work', () async {
+    final originalBytes = [0, 1, 127, 128, 255, 80, 75];
+    final bytes = Uint8List.fromList(originalBytes);
+    final started = Completer<void>();
+    final release = Completer<void>();
+
+    gateway.createFileBytesStarted = started;
+    gateway.createFileBytesGate = release.future;
+
+    final pending = service.createFileBytes(
+      'assets',
+      'template.zip',
+      bytes,
+      mimeType: 'application/zip',
+    );
+
+    await started.future;
+    bytes.fillRange(0, bytes.length, 42);
+    release.complete();
+
+    final file = await pending;
+
+    expect(file.relativePath, 'assets/template.zip');
+    expect(
+      latin1.encode(gateway.files['assets/template.zip']!),
+      originalBytes,
+    );
+  });
+
   test('uses the actual name returned by the storage gateway', () async {
     gateway.nextActualName = 'normalized-folder';
     final directory = await service.createDirectory('', 'requested-folder');
@@ -124,6 +176,15 @@ void main() {
   test('rejects duplicate names when creating files or directories', () async {
     expect(
       service.createFile('', 'README.md'),
+      throwsStateError,
+    );
+
+    expect(
+      service.createFileBytes(
+        '',
+        'README.md',
+        Uint8List.fromList([1, 2, 3]),
+      ),
       throwsStateError,
     );
 
@@ -459,6 +520,8 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
   final Map<String, _FakeNode> _nodes = {};
 
   String? nextActualName;
+  Future<void>? createFileBytesGate;
+  Completer<void>? createFileBytesStarted;
   String? failCopyAtPath;
   final Set<String> failDeletePaths = {};
 
@@ -505,7 +568,7 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
       relativePath: path,
       length: node.content?.length ?? 0,
       lastModified: 123,
-      mimeType: node.isDirectory ? null : 'text/plain',
+      mimeType: node.mimeType,
     );
   }
 
@@ -615,6 +678,31 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
   }
 
   @override
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    createFileBytesStarted?.complete();
+    await createFileBytesGate;
+    final parent = _pathFor(parentUri);
+    _requireDirectory(parent);
+
+    final actualName = _actualName(name);
+    final path = parent.isEmpty ? actualName : '$parent/$actualName';
+
+    _requireAvailable(path);
+    _nodes[path] = _FakeNode.file(
+      actualName,
+      latin1.decode(bytes),
+      mimeType: mimeType,
+    );
+
+    return _entry(path);
+  }
+
+  @override
   Future<SafWorkspaceEntry> rename(
     String uri,
     String newName,
@@ -715,17 +803,23 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
 class _FakeNode {
   _FakeNode.directory(this.name)
       : isDirectory = true,
-        content = null;
+        content = null,
+        mimeType = null;
 
-  _FakeNode.file(this.name, this.content) : isDirectory = false;
+  _FakeNode.file(
+    this.name,
+    this.content, {
+    this.mimeType = 'text/plain',
+  }) : isDirectory = false;
 
   String name;
   final bool isDirectory;
   final String? content;
+  final String? mimeType;
 
   _FakeNode copy() {
     return isDirectory
         ? _FakeNode.directory(name)
-        : _FakeNode.file(name, content!);
+        : _FakeNode.file(name, content!, mimeType: mimeType);
   }
 }

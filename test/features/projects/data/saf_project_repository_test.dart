@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/data/saf_project_repository.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
@@ -251,6 +253,8 @@ void main() {
   test('renaming a project updates its stored URI and preserves files', () async {
     await repository.pickAndRememberProject();
     gateway.createdFiles['content://mobide/project/main.dart'] = 'void main() {}';
+    gateway.createdBinaryFiles['content://mobide/project/template.zip'] =
+        Uint8List.fromList([0, 1, 127, 128, 255]);
 
     await repository.renameProject('content://mobide/project', 'Renamed');
 
@@ -259,6 +263,16 @@ void main() {
     expect(recent.single.uri, 'content://mobide/Renamed');
     expect(gateway.createdFiles['content://mobide/Renamed/main.dart'],
         'void main() {}');
+    expect(
+      gateway.createdBinaryFiles['content://mobide/Renamed/template.zip'],
+      [0, 1, 127, 128, 255],
+    );
+
+    final renamedBinary = await gateway.stat(
+      'content://mobide/Renamed/template.zip',
+    );
+    expect(renamedBinary?.length, 5);
+    expect(renamedBinary?.mimeType, 'application/octet-stream');
   });
 
   test('rename refuses when persisted SAF access is unavailable', () async {
@@ -347,6 +361,7 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   Stream<SafWorkspaceEntry> walk(String rootUri) async* {}
 
   final Map<String, String> createdFiles = {};
+  final Map<String, Uint8List> createdBinaryFiles = {};
 
   @override
   Future<SafWorkspaceEntry?> child(
@@ -358,13 +373,17 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     final directory = directories[uri];
     if (directory != null) return directory;
 
-    if (!createdFiles.containsKey(uri)) return null;
+    if (!createdFiles.containsKey(uri) &&
+        !createdBinaryFiles.containsKey(uri)) {
+      return null;
+    }
 
     return SafWorkspaceEntry(
       uri: uri,
       name: pathSegments.last,
       isDirectory: false,
       relativePath: fileName,
+      length: createdBinaryFiles[uri]?.length,
     );
   }
 
@@ -392,7 +411,9 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     String content,
   ) async {
     final uri = '$directoryUri/$fileName';
-    if (createdFiles.containsKey(uri)) {
+    if (createdFiles.containsKey(uri) ||
+        createdBinaryFiles.containsKey(uri) ||
+        directories.containsKey(uri)) {
       throw StateError('File already exists: $fileName');
     }
     createdFiles[uri] = content;
@@ -412,7 +433,32 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   @override
   Future<SafWorkspaceEntry?> stat(String uri) async {
     if (selectedDirectory?.uri == uri) return selectedDirectory;
-    return directories[uri];
+
+    final directory = directories[uri];
+    if (directory != null) return directory;
+
+    if (createdFiles.containsKey(uri)) {
+      return SafWorkspaceEntry(
+        uri: uri,
+        name: uri.split('/').last,
+        isDirectory: false,
+        relativePath: uri.split('/').last,
+      );
+    }
+
+    final bytes = createdBinaryFiles[uri];
+    if (bytes != null) {
+      return SafWorkspaceEntry(
+        uri: uri,
+        name: uri.split('/').last,
+        isDirectory: false,
+        relativePath: uri.split('/').last,
+        length: bytes.length,
+        mimeType: 'application/octet-stream',
+      );
+    }
+
+    return null;
   }
 
   @override
@@ -431,6 +477,21 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
         ));
       }
     }
+    for (final entry in createdBinaryFiles.entries) {
+      final uri = entry.key;
+      if (uri.startsWith(prefix) &&
+          !uri.substring(prefix.length).contains('/')) {
+        final name = uri.substring(prefix.length);
+        result.add(SafWorkspaceEntry(
+          uri: uri,
+          name: name,
+          isDirectory: false,
+          relativePath: name,
+          length: entry.value.length,
+          mimeType: 'application/octet-stream',
+        ));
+      }
+    }
     for (final entry in directories.values) {
       if (entry.uri.startsWith(prefix) &&
           !entry.uri.substring(prefix.length).contains('/')) {
@@ -446,7 +507,9 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     String name,
   ) async {
     final uri = '$parentUri/$name';
-    if (directories.containsKey(uri) || createdFiles.containsKey(uri)) {
+    if (directories.containsKey(uri) ||
+        createdFiles.containsKey(uri) ||
+        createdBinaryFiles.containsKey(uri)) {
       throw StateError('An item with this name already exists: $name');
     }
     final entry = SafWorkspaceEntry(
@@ -466,6 +529,34 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     String content,
   ) =>
       createText(parentUri, name, content);
+
+  @override
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final uri = '$parentUri/$name';
+
+    if (createdFiles.containsKey(uri) ||
+        createdBinaryFiles.containsKey(uri) ||
+        directories.containsKey(uri)) {
+      throw StateError('File already exists: $name');
+    }
+
+    final storedBytes = Uint8List.fromList(bytes);
+    createdBinaryFiles[uri] = storedBytes;
+
+    return SafWorkspaceEntry(
+      uri: uri,
+      name: name,
+      isDirectory: false,
+      relativePath: name,
+      length: storedBytes.length,
+      mimeType: mimeType,
+    );
+  }
 
   @override
   Future<SafWorkspaceEntry> rename(String uri, String newName) async {
@@ -491,12 +582,25 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
       createdFiles.remove(key);
       createdFiles['$newUri${key.substring(uri.length)}'] = fileUpdates[key]!;
     }
+    final binaryUpdates = <String, Uint8List>{};
+    for (final entry in createdBinaryFiles.entries.toList()) {
+      if (entry.key == uri || entry.key.startsWith('$uri/')) {
+        binaryUpdates[entry.key] = entry.value;
+      }
+    }
+    for (final key in binaryUpdates.keys) {
+      createdBinaryFiles.remove(key);
+      createdBinaryFiles['$newUri${key.substring(uri.length)}'] =
+          binaryUpdates[key]!;
+    }
     directories.remove(uri);
     final renamed = SafWorkspaceEntry(
       uri: newUri,
       name: newName,
       isDirectory: oldEntry.isDirectory,
       relativePath: oldEntry.relativePath,
+      length: oldEntry.length,
+      mimeType: oldEntry.mimeType,
     );
     if (renamed.isDirectory) directories[newUri] = renamed;
     return renamed;
@@ -520,6 +624,9 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     deletionOrder.add(uri);
 
     createdFiles.removeWhere(
+      (path, _) => path == uri || path.startsWith('$uri/'),
+    );
+    createdBinaryFiles.removeWhere(
       (path, _) => path == uri || path.startsWith('$uri/'),
     );
     directories.removeWhere(

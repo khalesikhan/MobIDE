@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 import '../data/saf_workspace_gateway.dart';
@@ -216,6 +218,27 @@ class SafFileManagerService {
       parentUri,
       validName,
       content,
+    );
+    return _withRelativePath(entry, _join(parent, entry.name));
+  }
+
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentPath,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final payload = Uint8List.fromList(bytes);
+    final parent = _normalizeDirectoryPath(parentPath);
+    final validName = _validateName(name);
+    final parentUri = await _resolveDirectoryUri(parent);
+    await _ensureNameAvailable(parentUri, validName);
+
+    final entry = await _gateway.createFileBytes(
+      parentUri,
+      validName,
+      payload,
+      mimeType: mimeType,
     );
     return _withRelativePath(entry, _join(parent, entry.name));
   }

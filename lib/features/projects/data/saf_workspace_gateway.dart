@@ -75,6 +75,13 @@ abstract interface class SafFileManagerGateway {
     String content,
   );
 
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  });
+
   Future<SafWorkspaceEntry> rename(
     String uri,
     String newName,
@@ -93,18 +100,23 @@ abstract interface class SafFileManagerGateway {
   );
 }
 
-class SafGatewayCopyRecoveryException implements Exception {
-  const SafGatewayCopyRecoveryException({
+class SafGatewayRecoveryException implements Exception {
+  const SafGatewayRecoveryException({
+    required this.operation,
+    required this.recoveryUri,
     required this.operationError,
     required this.recoveryError,
   });
 
+  final String operation;
+  final String recoveryUri;
   final Object operationError;
   final Object recoveryError;
 
   @override
   String toString() =>
-      'Copy failed: $operationError; destination cleanup failed: $recoveryError';
+      '$operation failed: $operationError; cleanup failed for '
+      '$recoveryUri: $recoveryError';
 }
 
 typedef SafExclusiveDirectoryCreator = Future<String> Function({
@@ -251,7 +263,9 @@ class PluginSafWorkspaceGateway
       try {
         await _saf.delete(directoryUri);
       } catch (recoveryError) {
-        throw SafGatewayCopyRecoveryException(
+        throw SafGatewayRecoveryException(
+          operation: 'createDirectory',
+          recoveryUri: directoryUri,
           operationError: error,
           recoveryError: recoveryError,
         );
@@ -320,6 +334,66 @@ class PluginSafWorkspaceGateway
     String content,
   ) {
     return createText(parentUri, name, content);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    final payload = Uint8List.fromList(bytes);
+    final existing = await _saf.child(parentUri, [name]);
+    if (existing != null) {
+      throw StateError('File already exists: $name');
+    }
+
+    final created = await _saf.writeFileStream(
+      parentUri,
+      name,
+      mimeType,
+      Stream<List<int>>.value(payload),
+      overwrite: false,
+    );
+
+    Object? verificationError;
+
+    try {
+      final persisted = await _saf.stat(created.uri);
+
+      if (created.name != name ||
+          created.isDir ||
+          persisted == null ||
+          persisted.name != name ||
+          persisted.isDir ||
+          persisted.length != payload.length) {
+        verificationError = StateError(
+          'The storage provider did not persist the requested file '
+          'with the expected name and size.',
+        );
+      } else {
+        return _mapDocument(persisted, relativePath: name);
+      }
+    } catch (error) {
+      verificationError = error;
+    }
+
+    try {
+      await _saf.delete(created.uri);
+    } catch (recoveryError) {
+      throw SafGatewayRecoveryException(
+        operation: 'createFileBytes',
+        recoveryUri: created.uri,
+        operationError: verificationError!,
+        recoveryError: recoveryError,
+      );
+    }
+
+    throw StateError(
+      'The storage provider could not verify the created file: '
+      '$verificationError',
+    );
   }
 
   @override
@@ -392,7 +466,9 @@ class PluginSafWorkspaceGateway
       try {
         await _saf.delete(temporaryUri);
       } catch (recoveryError) {
-        throw SafGatewayCopyRecoveryException(
+        throw SafGatewayRecoveryException(
+          operation: 'copyDirectory',
+          recoveryUri: temporaryUri,
           operationError: error,
           recoveryError: recoveryError,
         );
