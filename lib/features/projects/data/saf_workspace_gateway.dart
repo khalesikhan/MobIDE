@@ -385,7 +385,7 @@ class PluginSafWorkspaceGateway
       throw SafGatewayRecoveryException(
         operation: 'createFileBytes',
         recoveryUri: created.uri,
-        operationError: verificationError!,
+        operationError: verificationError,
         recoveryError: recoveryError,
       );
     }

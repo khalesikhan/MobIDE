@@ -383,7 +383,7 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
       name: pathSegments.last,
       isDirectory: false,
       relativePath: fileName,
-      length: createdBinaryFiles[uri]?.length,
+      length: createdBinaryFiles[uri]?.length ?? createdFiles[uri]!.length,
     );
   }
 
