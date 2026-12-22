@@ -223,17 +223,19 @@ void main() {
         'template.zip',
         Uint8List.fromList([1, 2, 3]),
       ),
-      isA<SafGatewayRecoveryException>()
-          .having(
-            (error) => error.operation,
-            'operation',
-            'createFileBytes',
-          )
-          .having(
-            (error) => error.recoveryUri,
-            'recoveryUri',
-            'content://root/template.zip',
-          ),
+      throwsA(
+        isA<SafGatewayRecoveryException>()
+            .having(
+              (error) => error.operation,
+              'operation',
+              'createFileBytes',
+            )
+            .having(
+              (error) => error.recoveryUri,
+              'recoveryUri',
+              'content://root/template.zip',
+            ),
+      ),
     );
   });
 
@@ -251,13 +253,15 @@ void main() {
         'template.zip',
         Uint8List.fromList([1, 2, 3]),
       ),
-      isA<SafGatewayRecoveryException>()
-          .having((error) => error.operation, 'operation', 'createFileBytes')
-          .having(
-            (error) => error.recoveryUri,
-            'recoveryUri',
-            'content://root/template.zip',
-          ),
+      throwsA(
+        isA<SafGatewayRecoveryException>()
+            .having((error) => error.operation, 'operation', 'createFileBytes')
+            .having(
+              (error) => error.recoveryUri,
+              'recoveryUri',
+              'content://root/template.zip',
+            ),
+      ),
     );
   });
 }
