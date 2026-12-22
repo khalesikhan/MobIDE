@@ -1,5 +1,3 @@
-import 'dart:typed_data';
-
 /// Stable reasons why a bundled Flutter template may be rejected.
 enum FlutterTemplateError {
   emptyArchive,
@@ -15,24 +13,60 @@ enum FlutterTemplateError {
   missingRequiredDirectory,
 }
 
+/// One validated entry from a Flutter template archive.
+///
+/// File content is copied and exposed as an unmodifiable list.
+class ValidatedTemplateEntry {
+  ValidatedTemplateEntry.file({
+    required this.path,
+    required List<int> content,
+  })  : isDirectory = false,
+        content = List<int>.unmodifiable(content);
+
+  const ValidatedTemplateEntry.directory({
+    required this.path,
+  })  : isDirectory = true,
+        content = const [];
+
+  final String path;
+  final bool isDirectory;
+  final List<int> content;
+}
+
+/// Immutable, validated contents of a Flutter project template.
+class ValidatedTemplateArchive {
+  ValidatedTemplateArchive({
+    required List<ValidatedTemplateEntry> entries,
+  }) : entries = List<ValidatedTemplateEntry>.unmodifiable(entries);
+
+  final List<ValidatedTemplateEntry> entries;
+
+  int get entryCount => entries.length;
+  int get fileCount => entries.where((entry) => !entry.isDirectory).length;
+  int get directoryCount =>
+      entries.where((entry) => entry.isDirectory).length;
+}
+
 /// Result of validating a bundled Flutter project template.
 class FlutterTemplateValidationResult {
-  const FlutterTemplateValidationResult.valid({
-    required this.entryCount,
-  }) : error = null;
+  FlutterTemplateValidationResult.valid({
+    required this.template,
+  })  : error = null,
+        entryCount = template.entryCount;
 
   const FlutterTemplateValidationResult.invalid({
     required this.error,
     this.entryCount = 0,
-  });
+  }) : template = null;
 
   final FlutterTemplateError? error;
   final int entryCount;
+  final ValidatedTemplateArchive? template;
 
-  bool get isValid => error == null;
+  bool get isValid => error == null && template != null;
 }
 
-/// Validates the archive before any files are extracted or written.
+/// Validates and decodes the archive before any files are extracted or written.
 abstract interface class FlutterTemplateValidator {
-  FlutterTemplateValidationResult validate(Uint8List archiveBytes);
+  FlutterTemplateValidationResult validate(List<int> archiveBytes);
 }

@@ -66,6 +66,7 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
       final filePaths = <String>{};
       final directoryPaths = <String>{};
       var totalFileBytes = 0;
+      final validatedEntries = <ValidatedTemplateEntry>[];
 
       for (final entry in archive.files) {
         if (entry.rawContent is ZipFile &&
@@ -119,6 +120,9 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
 
         if (entry.isDirectory) {
           directoryPaths.add(path);
+          validatedEntries.add(
+            ValidatedTemplateEntry.directory(path: path),
+          );
           continue;
         }
 
@@ -146,6 +150,12 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
         }
 
         filePaths.add(path);
+        validatedEntries.add(
+          ValidatedTemplateEntry.file(
+            path: path,
+            content: content,
+          ),
+        );
       }
 
       // A regular file cannot also be used as a parent directory.
@@ -189,7 +199,9 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
       }
 
       return FlutterTemplateValidationResult.valid(
-        entryCount: archive.files.length,
+        template: ValidatedTemplateArchive(
+          entries: validatedEntries,
+        ),
       );
     } on ArchivePasswordException {
       return _invalid(FlutterTemplateError.encryptedArchive);
