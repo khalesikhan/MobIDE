@@ -50,8 +50,9 @@ class ValidatedTemplateArchive {
 /// Result of validating a bundled Flutter project template.
 class FlutterTemplateValidationResult {
   FlutterTemplateValidationResult.valid({
-    required this.template,
-  })  : error = null,
+    required ValidatedTemplateArchive template,
+  })  : template = template,
+        error = null,
         entryCount = template.entryCount;
 
   const FlutterTemplateValidationResult.invalid({

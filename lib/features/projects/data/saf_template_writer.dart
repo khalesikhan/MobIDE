@@ -5,10 +5,9 @@ import 'saf_workspace_gateway.dart';
 
 class GatewaySafTemplateWriter implements SafTemplateWriter {
   GatewaySafTemplateWriter({
-    required SafWorkspaceGateway workspaceGateway,
-    required SafFileManagerGateway fileManagerGateway,
-  })  : _workspaceGateway = workspaceGateway,
-        _fileManagerGateway = fileManagerGateway;
+    required SafWorkspaceGateway this._workspaceGateway,
+    required SafFileManagerGateway this._fileManagerGateway,
+  });
 
   final SafWorkspaceGateway _workspaceGateway;
   final SafFileManagerGateway _fileManagerGateway;
@@ -81,7 +80,7 @@ class GatewaySafTemplateWriter implements SafTemplateWriter {
       Uint8List.fromList(content),
     );
 
-    Object? verificationError;
+    late Object verificationError;
 
     try {
       _validateUri(created.uri);
@@ -106,11 +105,11 @@ class GatewaySafTemplateWriter implements SafTemplateWriter {
       throw SafGatewayRecoveryException(
         operation: 'writeTemplateFile',
         recoveryUri: created.uri,
-        operationError: verificationError!,
+        operationError: verificationError,
         recoveryError: recoveryError,
       );
     }
 
-    throw verificationError!;
+    throw verificationError;
   }
 }

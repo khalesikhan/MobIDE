@@ -96,6 +96,7 @@ void main() {
       fileManager.createdEntry = _entry(
         uri: '$directoryUri/icon.bin',
         name: 'icon.bin',
+        isDirectory: false,
         length: bytes.length,
       );
 
@@ -169,6 +170,7 @@ void main() {
       fileManager.createdEntry = _entry(
         uri: 'content://root/renamed.bin',
         name: 'renamed.bin',
+        isDirectory: false,
         length: 3,
       );
 
@@ -189,6 +191,7 @@ void main() {
       fileManager.createdEntry = _entry(
         uri: 'content://root/wrong.bin',
         name: 'wrong.bin',
+        isDirectory: false,
         length: 1,
       );
       fileManager.deleteError = StateError('cleanup failed');
@@ -230,6 +233,7 @@ void main() {
       fileManager.createdEntry = _entry(
         uri: '/invalid/file.bin',
         name: 'file.bin',
+        isDirectory: false,
         length: 3,
       );
 
