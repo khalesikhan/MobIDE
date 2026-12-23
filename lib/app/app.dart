@@ -5,6 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import '../features/home/screens/home_page.dart';
 import '../features/onboarding/screens/language_selection_page.dart';
 import '../features/projects/application/saf_project_controller.dart';
+import '../features/projects/application/flutter_project_installation_coordinator.dart';
+import '../features/projects/data/asset_flutter_template_source.dart';
+import '../features/projects/data/flutter_template_archive_validator.dart';
+import '../features/projects/data/flutter_template_extractor.dart';
+import '../features/projects/data/saf_project_repository.dart';
+import '../features/projects/data/saf_template_writer.dart';
+import '../features/projects/data/saf_workspace_gateway.dart';
 import '../l10n/generated/app_localizations.dart';
 import 'app_theme.dart';
 import 'locale_controller.dart';
@@ -25,7 +32,26 @@ class _MobIDEAppState extends State<MobIDEApp> {
     super.initState();
 
     _localeController = LocaleController();
-    _projectController = SafProjectController();
+    final gateway = PluginSafWorkspaceGateway();
+    final repository = SafProjectRepository(gateway: gateway);
+    final writer = GatewaySafTemplateWriter(
+      workspaceGateway: gateway,
+      fileManagerGateway: gateway,
+    );
+    final extractor = FlutterTemplateExtractor(writer: writer);
+    final installer = FlutterProjectInstallationCoordinator(
+      templateSource: AssetFlutterTemplateSource(),
+      templateValidator: const FlutterTemplateArchiveValidator(),
+      extractor: extractor,
+      workspaceGateway: gateway,
+      fileManagerGateway: gateway,
+      registerRecentProject: repository.registerRecentProject,
+    );
+
+    _projectController = SafProjectController(
+      repository: repository,
+      installer: installer,
+    );
     unawaited(_localeController.initialize());
     unawaited(_projectController.initialize());
   }

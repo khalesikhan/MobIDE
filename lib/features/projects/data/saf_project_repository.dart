@@ -279,6 +279,28 @@ class SafProjectRepository {
     }
   }
 
+  Future<void> registerRecentProject({
+    required String projectName,
+    required String projectUri,
+  }) async {
+    final name = _validateProjectName(projectName);
+    if (projectUri.trim().isEmpty) {
+      throw ArgumentError.value(projectUri, 'projectUri');
+    }
+
+    final record = SafProjectRecord(
+      name: name,
+      uri: projectUri,
+      lastOpenedAt: DateTime.now(),
+      hasAccess: true,
+    );
+
+    final records = await _readRecords();
+    records.removeWhere((item) => item.uri == projectUri);
+    records.insert(0, record);
+    await _writeRecords(records.take(_maximumRecentProjects).toList());
+  }
+
   Future<SafProjectRecord?> pickAndRememberProject() async {
     final directory = await _gateway.pickDirectory();
     if (directory == null) return null;

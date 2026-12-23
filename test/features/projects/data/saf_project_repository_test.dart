@@ -220,6 +220,26 @@ void main() {
     expect(recent.last.name, 'Project 2');
   });
 
+  test('registers an installed project in recent without duplicates', () async {
+    const projectUri = 'content://mobide/project/installed_flutter_app';
+
+    await repository.registerRecentProject(
+      projectName: 'Installed Flutter App',
+      projectUri: projectUri,
+    );
+    await repository.registerRecentProject(
+      projectName: 'Renamed Display Name',
+      projectUri: projectUri,
+    );
+
+    final recent = await repository.loadRecentProjects();
+
+    expect(recent, hasLength(1));
+    expect(recent.single.name, 'Renamed Display Name');
+    expect(recent.single.uri, projectUri);
+    expect(recent.single.hasAccess, isTrue);
+  });
+
   test('ignores malformed JSON in recent project storage', () async {
     preferences.values['mobide.recent_projects'] = '{invalid json';
 

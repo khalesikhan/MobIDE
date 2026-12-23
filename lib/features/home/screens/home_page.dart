@@ -12,6 +12,8 @@ import '../../projects/data/saf_workspace_gateway.dart';
 import '../../projects/presentation/new_project_language_page.dart';
 import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
+import '../../projects/domain/flutter_project_installation.dart';
+import '../../projects/domain/project_metadata_validator.dart';
 import '../../settings/screens/settings_page.dart';
 
 class HomePage extends StatelessWidget {
@@ -418,6 +420,26 @@ class HomePage extends StatelessWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            const Row(
+              children: [
+                Expanded(
+                  child: LanguageCard(
+                    name: 'JavaScript',
+                    extension: '.js',
+                    icon: Icons.javascript_rounded,
+                  ),
+                ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: LanguageCard(
+                    name: 'Kotlin',
+                    extension: '.kt',
+                    icon: Icons.code,
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -477,107 +499,168 @@ class HomePage extends StatelessWidget {
 
   Future<void> _startNewProject(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final nameController = TextEditingController();
+    final displayNameController = TextEditingController();
+    final directoryNameController = TextEditingController();
+    final organizationController = TextEditingController(text: 'com.example');
+    var directoryNameEdited = false;
     SafWorkspaceEntry? selectedLocation;
-
     _NewProjectDetails? details;
 
     try {
       details = await showDialog<_NewProjectDetails>(
         context: context,
         builder: (dialogContext) {
+          var attemptedContinue = false;
+
           return StatefulBuilder(
             builder: (context, setDialogState) {
-              final canContinue =
-                  nameController.text.trim().isNotEmpty &&
-                  selectedLocation != null;
+              final organization =
+                  organizationController.text.trim().isEmpty
+                      ? 'com.example'
+                      : organizationController.text.trim();
+
+              final metadata = ProjectMetadata(
+                displayName: displayNameController.text.trim(),
+                directoryName: directoryNameController.text.trim(),
+                packageName: directoryNameController.text.trim(),
+                organization: organization,
+              );
+              final validation =
+                  const ProjectMetadataValidator().validate(metadata);
 
               return AlertDialog(
                 title: Text(l10n.newProject),
                 content: SizedBox(
                   width: 420,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      TextField(
-                        controller: nameController,
-                        autofocus: true,
-                        textCapitalization: TextCapitalization.words,
-                        decoration: InputDecoration(
-                          labelText: l10n.projectName,
-                          hintText: l10n.enterProjectName,
-                          border: OutlineInputBorder(),
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextField(
+                          controller: displayNameController,
+                          autofocus: true,
+                          maxLength: 50,
+                          textCapitalization: TextCapitalization.words,
+                          decoration: InputDecoration(
+                            labelText: l10n.projectDisplayName,
+                            hintText: l10n.enterProjectDisplayName,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (value) {
+                            if (!directoryNameEdited) {
+                              directoryNameController.text =
+                                  _suggestProjectDirectoryName(value);
+                              directoryNameController.selection =
+                                  TextSelection.collapsed(
+                                offset: directoryNameController.text.length,
+                              );
+                            }
+                            setDialogState(() {});
+                          },
                         ),
-                        onChanged: (_) => setDialogState(() {}),
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        l10n.projectLocation,
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppColors.panel,
-                                borderRadius: BorderRadius.circular(10),
-                              ),
-                              child: Text(
-                                selectedLocation == null
-                                    ? l10n.noFolderSelected
-                                    : selectedLocation!.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: directoryNameController,
+                          maxLength: 50,
+                          decoration: InputDecoration(
+                            labelText: l10n.projectDirectoryName,
+                            hintText: l10n.enterProjectDirectoryName,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) {
+                            directoryNameEdited = true;
+                            setDialogState(() {});
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: organizationController,
+                          maxLength: 255,
+                          decoration: InputDecoration(
+                            labelText: l10n.organization,
+                            hintText: l10n.organizationHint,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setDialogState(() {}),
+                        ),
+                        const SizedBox(height: 18),
+                        Text(
+                          l10n.projectLocation,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: AppColors.panel,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  selectedLocation == null
+                                      ? l10n.noFolderSelected
+                                      : selectedLocation!.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(width: 8),
-                          IconButton(
-                            tooltip: l10n.chooseFolder,
-                            onPressed: () async {
-                              final location =
-                                  await projectController.pickProjectLocation();
+                            const SizedBox(width: 8),
+                            IconButton(
+                              tooltip: l10n.chooseFolder,
+                              onPressed: () async {
+                                final location = await projectController
+                                    .pickProjectLocation();
 
-                              if (!dialogContext.mounted) return;
+                                if (!dialogContext.mounted) return;
 
-                              if (location != null) {
-                                setDialogState(() {
-                                  selectedLocation = location;
-                                });
-                              } else if (projectController.errorMessage != null) {
-                                ScaffoldMessenger.of(dialogContext).showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      projectController.errorMessage!,
+                                if (location != null) {
+                                  setDialogState(() {
+                                    selectedLocation = location;
+                                  });
+                                } else if (projectController.errorMessage !=
+                                    null) {
+                                  ScaffoldMessenger.of(dialogContext)
+                                      .showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        projectController.errorMessage!,
+                                      ),
                                     ),
-                                  ),
-                                );
-                              }
-                            },
-                            icon: const Icon(
-                              Icons.more_horiz_rounded,
-                              color: AppColors.orange,
+                                  );
+                                }
+                              },
+                              icon: const Icon(
+                                Icons.more_horiz_rounded,
+                                color: AppColors.orange,
+                              ),
+                            ),
+                          ],
+                        ),
+                        if (selectedLocation != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            selectedLocation!.uri,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: AppColors.muted,
+                              fontSize: 11,
                             ),
                           ),
                         ],
-                      ),
-                      if (selectedLocation != null) ...[
-                        const SizedBox(height: 6),
-                        Text(
-                          selectedLocation!.uri,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: AppColors.muted,
-                            fontSize: 11,
+                        if (attemptedContinue && !validation.isValid) ...[
+                          const SizedBox(height: 10),
+                          Text(
+                            l10n.invalidProjectMetadata,
+                            style: const TextStyle(color: Colors.redAccent),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
                 actions: [
@@ -586,17 +669,28 @@ class HomePage extends StatelessWidget {
                     child: Text(l10n.cancel),
                   ),
                   FilledButton(
-                    onPressed: canContinue
-                        ? () {
+                    onPressed: selectedLocation == null
+                        ? null
+                        : () {
+                            if (!validation.isValid) {
+                              setDialogState(() {
+                                attemptedContinue = true;
+                              });
+                              return;
+                            }
+
                             Navigator.pop(
                               dialogContext,
                               _NewProjectDetails(
-                                name: nameController.text.trim(),
+                                displayName:
+                                    displayNameController.text.trim(),
+                                directoryName:
+                                    directoryNameController.text.trim(),
+                                organization: organization,
                                 location: selectedLocation!,
                               ),
                             );
-                          }
-                        : null,
+                          },
                     child: Text(l10n.continueLabel),
                   ),
                 ],
@@ -606,7 +700,9 @@ class HomePage extends StatelessWidget {
         },
       );
     } finally {
-      nameController.dispose();
+      displayNameController.dispose();
+      directoryNameController.dispose();
+      organizationController.dispose();
     }
 
     if (!context.mounted || details == null) return;
@@ -622,37 +718,80 @@ class HomePage extends StatelessWidget {
     final language = ProjectLanguageRegistry.find(languageId);
     if (language == null || !language.isEnabled) return;
 
-    final project = await projectController.createProject(
-      name: details.name,
-      location: details.location,
-      languageId: language.id,
+    final metadata = ProjectMetadata(
+      displayName: details.displayName,
+      directoryName: details.directoryName,
+      packageName: details.directoryName,
+      organization: details.organization,
+    );
+
+    final result = await projectController.installFlutterProject(
+      metadata: metadata,
+      destinationDirectoryUri: details.location.uri,
     );
 
     if (!context.mounted) return;
 
-    if (project == null) {
-      final message = projectController.errorMessage ??
-          'Unable to create the project.';
+    if (result == null || !result.isSuccess) {
+      final message = result == null
+          ? l10n.installUnknownError
+          : switch (result.error ?? ProjectInstallError.unknown) {
+              ProjectInstallError.invalidMetadata =>
+                l10n.invalidProjectMetadata,
+              ProjectInstallError.templateUnavailable =>
+                l10n.installTemplateUnavailable,
+              ProjectInstallError.invalidTemplate =>
+                l10n.installInvalidTemplate,
+              ProjectInstallError.destinationUnavailable =>
+                l10n.installDestinationUnavailable,
+              ProjectInstallError.destinationConflict =>
+                l10n.installDestinationConflict,
+              ProjectInstallError.storageFailure =>
+                l10n.installStorageFailure,
+              ProjectInstallError.verificationFailed =>
+                l10n.installVerificationFailed,
+              ProjectInstallError.recentRegistrationFailed =>
+                l10n.installRecentRegistrationFailed,
+              ProjectInstallError.cancelled => l10n.installCancelled,
+              ProjectInstallError.unknown => l10n.installUnknownError,
+            };
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
       );
       return;
     }
 
-    await _openCreatedProject(context, project, language);
+    final projectName = result.projectName;
+    final projectUri = result.projectUri;
+    if (projectName == null || projectUri == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.installUnknownError)),
+      );
+      return;
+    }
+
+    final project = SafProjectRecord(
+      name: projectName,
+      uri: projectUri,
+      lastOpenedAt: DateTime.now(),
+      hasAccess: true,
+    );
+
+    await _openCreatedProject(context, project);
   }
 
   Future<void> _openCreatedProject(
     BuildContext context,
     SafProjectRecord project,
-    ProjectLanguage language,
   ) async {
     SafProjectSession? session;
     var ownershipTransferred = false;
 
     try {
       session = await projectController.openProject(project);
-      final document = await session.openFile(language.initialFileName);
+      const initialPath = 'lib/main.dart';
+      final document = await session.openFile(initialPath);
 
       if (!context.mounted) return;
 
@@ -660,7 +799,7 @@ class HomePage extends StatelessWidget {
         MaterialPageRoute<void>(
           builder: (_) => EditorPage(
             session: session!,
-            initialPath: language.initialFileName,
+            initialPath: initialPath,
             initialDocument: document,
           ),
         ),
@@ -668,12 +807,11 @@ class HomePage extends StatelessWidget {
 
       ownershipTransferred = true;
       await navigation;
-    } catch (error) {
+    } catch (_) {
       if (context.mounted) {
+        final l10n = AppLocalizations.of(context)!;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Project created, but could not open it: $error'),
-          ),
+          SnackBar(content: Text(l10n.installUnknownError)),
         );
       }
     } finally {
@@ -923,12 +1061,36 @@ class HomePage extends StatelessWidget {
 }
 
 
+String _suggestProjectDirectoryName(String value) {
+  var name = value.trim().toLowerCase();
+  name = name
+      .replaceAll(RegExp(r'[\s-]+'), '_')
+      .replaceAll(RegExp(r'[^a-z0-9_]'), '')
+      .replaceAll(RegExp(r'_+'), '_')
+      .replaceAll(RegExp(r'^_+|_+$'), '');
+
+  if (name.isEmpty) return 'my_flutter_app';
+  if (!RegExp(r'^[a-z]').hasMatch(name)) {
+    name = 'app_$name';
+  }
+
+  if (name.length > 50) {
+    name = name.substring(0, 50).replaceAll(RegExp(r'_+$'), '');
+  }
+
+  return name;
+}
+
 class _NewProjectDetails {
   const _NewProjectDetails({
-    required this.name,
+    required this.displayName,
+    required this.directoryName,
+    required this.organization,
     required this.location,
   });
 
-  final String name;
+  final String displayName;
+  final String directoryName;
+  final String organization;
   final SafWorkspaceEntry location;
 }

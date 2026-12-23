@@ -2,13 +2,18 @@ import 'package:flutter/foundation.dart';
 
 import '../data/saf_project_repository.dart';
 import '../data/saf_workspace_gateway.dart';
+import '../domain/flutter_project_installation.dart';
 import 'saf_project_session.dart';
 
 class SafProjectController extends ChangeNotifier {
-  SafProjectController({SafProjectRepository? repository})
-      : _repository = repository ?? SafProjectRepository();
+  SafProjectController({
+    SafProjectRepository? repository,
+    FlutterProjectInstaller? installer,
+  })  : _repository = repository ?? SafProjectRepository(),
+        _installer = installer;
 
   final SafProjectRepository _repository;
+  final FlutterProjectInstaller? _installer;
 
   List<SafProjectRecord> _recentProjects = const [];
   bool _isLoading = false;
@@ -103,6 +108,56 @@ class SafProjectController extends ChangeNotifier {
     } catch (error) {
       _errorMessage = error.toString();
       return null;
+    } finally {
+      _isCreatingProject = false;
+      _notifyIfAlive();
+    }
+  }
+
+  Future<ProjectInstallResult?> installFlutterProject({
+    required ProjectMetadata metadata,
+    required String destinationDirectoryUri,
+  }) async {
+    if (_isCreatingProject || _isPickingProject) return null;
+
+    final installer = _installer;
+    if (installer == null) {
+      _errorMessage = ProjectInstallError.unknown.name;
+      _notifyIfAlive();
+      return const ProjectInstallResult.failure(
+        ProjectInstallError.unknown,
+      );
+    }
+
+    _isCreatingProject = true;
+    _errorMessage = null;
+    _notifyIfAlive();
+
+    try {
+      final result = await installer.install(
+        metadata,
+        destinationDirectoryUri: destinationDirectoryUri,
+      );
+
+      if (result.isSuccess) {
+        // Installation and recent registration have already succeeded.
+        // A refresh failure must not turn a successful installation into
+        // a reported installation failure.
+        try {
+          _recentProjects = await _repository.loadRecentProjects();
+        } catch (_) {
+          // Keep the existing recent-project snapshot.
+        }
+      } else {
+        _errorMessage = result.error?.name;
+      }
+
+      return result;
+    } catch (_) {
+      _errorMessage = ProjectInstallError.unknown.name;
+      return const ProjectInstallResult.failure(
+        ProjectInstallError.unknown,
+      );
     } finally {
       _isCreatingProject = false;
       _notifyIfAlive();
