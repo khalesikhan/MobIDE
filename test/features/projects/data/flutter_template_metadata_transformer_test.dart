@@ -455,13 +455,13 @@ VALUE "ProductName", "mobide_template"
       expect(contentOf(result, 'README.md'), contains('# My New App'));
     });
 
-    test('updates exactly two module names in IDEA modules file', () {
+    test('updates all four module references in IDEA modules file', () {
       final input = archive([
         ValidatedTemplateEntry.file(
           path: '.idea/modules.xml',
           content: utf8.encode('''
-<module fileurl="file://mobide_template.iml" />
-<module fileurl="file://mobide_template_android.iml" />
+<module fileurl="file://mobide_template.iml" filepath="mobide_template.iml" />
+<module fileurl="file://mobide_template_android.iml" filepath="mobide_template_android.iml" />
 ''',
         ),
           ),
@@ -470,7 +470,7 @@ VALUE "ProductName", "mobide_template"
       final result = transformer.transform(input, metadata());
       final output = contentOf(result, '.idea/modules.xml');
 
-      expect('my_new_app'.allMatches(output).length, 2);
+      expect('my_new_app'.allMatches(output).length, 4);
       expect(output, isNot(contains('mobide_template')));
     });
 

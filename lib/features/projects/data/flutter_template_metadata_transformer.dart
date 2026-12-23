@@ -165,7 +165,7 @@ class FlutterTemplateMetadataTransformer {
           _decode(content),
           _templatePackage,
           packageName,
-          expectedCount: 2,
+          expectedCount: 4,
         ));
 
       case 'linux/CMakeLists.txt':
