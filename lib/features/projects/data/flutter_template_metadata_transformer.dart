@@ -213,6 +213,7 @@ class FlutterTemplateMetadataTransformer {
           _decode(content),
           '$_templatePackage.app',
           '$packageName.app',
+          expectedCount: 5,
         ));
 
       case 'README.md':

@@ -272,9 +272,13 @@ PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
       final input = archive([
         ValidatedTemplateEntry.file(
           path: 'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
-          content: utf8.encode(
-            '<BuildableName>mobide_template.app</BuildableName>',
-          ),
+          content: utf8.encode('''
+BuildableName = "mobide_template.app"
+BuildableName = "mobide_template.app"
+BuildableName = "mobide_template.app"
+BuildableName = "mobide_template.app"
+BuildableName = "mobide_template.app"
+'''),
         ),
       ]);
 
