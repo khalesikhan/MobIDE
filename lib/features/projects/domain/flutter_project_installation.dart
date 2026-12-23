@@ -37,13 +37,18 @@ class ProjectInstallResult {
     required this.projectUri,
   }) : error = null;
 
-  const ProjectInstallResult.failure(this.error)
-      : projectName = null,
+  const ProjectInstallResult.failure(
+    this.error, {
+    this.recoveryError,
+  })  : projectName = null,
         projectUri = null;
 
   final String? projectName;
   final String? projectUri;
   final ProjectInstallError? error;
+
+  /// Non-null when cleanup also failed after an installation error.
+  final Object? recoveryError;
 
   bool get isSuccess => error == null;
 }
