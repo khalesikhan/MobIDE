@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 import 'package:flutter/foundation.dart';
 
 import '../data/saf_project_repository.dart';
@@ -8,7 +10,7 @@ import 'saf_project_session.dart';
 class SafProjectController extends ChangeNotifier {
   SafProjectController({
     SafProjectRepository? repository,
-    FlutterProjectInstaller? installer, // ignore: prefer_initializing_formals
+    FlutterProjectInstaller? installer,
   })  : _repository = repository ?? SafProjectRepository(),
         _installer = installer;
 

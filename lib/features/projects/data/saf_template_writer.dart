@@ -1,3 +1,5 @@
+// ignore_for_file: prefer_initializing_formals
+
 import 'dart:typed_data';
 
 import '../domain/template_extraction.dart';
@@ -5,8 +7,8 @@ import 'saf_workspace_gateway.dart';
 
 class GatewaySafTemplateWriter implements SafTemplateWriter {
   GatewaySafTemplateWriter({
-    required SafWorkspaceGateway workspaceGateway, // ignore: prefer_initializing_formals
-    required SafFileManagerGateway fileManagerGateway, // ignore: prefer_initializing_formals
+    required SafWorkspaceGateway workspaceGateway,
+    required SafFileManagerGateway fileManagerGateway,
   })  : _workspaceGateway = workspaceGateway,
         _fileManagerGateway = fileManagerGateway;
 
