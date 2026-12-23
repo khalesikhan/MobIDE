@@ -11,7 +11,9 @@ import '../domain/project_metadata_validator.dart';
 class FlutterTemplateMetadataTransformer {
   const FlutterTemplateMetadataTransformer({
     ProjectMetadataValidator validator = const ProjectMetadataValidator(),
-  }) : _validator = validator;
+  }) : this._(validator);
+
+  const FlutterTemplateMetadataTransformer._(this._validator);
 
   final ProjectMetadataValidator _validator;
 

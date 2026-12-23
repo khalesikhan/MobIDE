@@ -9,8 +9,9 @@ class FlutterTemplateExtractor implements TemplateExtractor {
     required SafTemplateWriter writer,
     FlutterTemplateMetadataTransformer transformer =
         const FlutterTemplateMetadataTransformer(),
-  }) : _writer = writer,
-       _transformer = transformer;
+  }) : this._(writer, transformer);
+
+  FlutterTemplateExtractor._(this._writer, this._transformer);
 
   final SafTemplateWriter _writer;
   final FlutterTemplateMetadataTransformer _transformer;
