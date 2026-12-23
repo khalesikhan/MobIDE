@@ -284,13 +284,13 @@ BuildableName = "mobide_template.app"
 
       final result = transformer.transform(input, metadata());
 
-      expect(
-        contentOf(
-          result,
-          'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
-        ),
-        contains('<BuildableName>my_new_app.app</BuildableName>'),
+      final output = contentOf(
+        result,
+        'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
       );
+
+      expect('BuildableName = "my_new_app.app"'.allMatches(output).length, 5);
+      expect(output, isNot(contains('mobide_template.app')));
     });
 
     test('updates web page titles and visible app name', () {
