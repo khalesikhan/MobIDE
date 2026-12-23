@@ -2,11 +2,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 
-import '../../../../lib/features/projects/application/flutter_project_installation_coordinator.dart';
-import '../../../../lib/features/projects/data/saf_workspace_gateway.dart';
-import '../../../../lib/features/projects/domain/flutter_project_installation.dart';
-import '../../../../lib/features/projects/domain/flutter_template_validator.dart';
-import '../../../../lib/features/projects/domain/template_extraction.dart';
+import 'package:mobide/features/projects/application/flutter_project_installation_coordinator.dart';
+import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
+import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
+import 'package:mobide/features/projects/domain/flutter_template_validator.dart';
+import 'package:mobide/features/projects/domain/template_extraction.dart';
 
 const _rootUri = 'content://tree/root';
 
