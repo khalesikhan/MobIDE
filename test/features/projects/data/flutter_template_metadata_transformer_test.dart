@@ -303,7 +303,7 @@ PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
 
       expect(
         output,
-        contains('apple-mobile-web-app-title="My New App"'),
+        contains('name="apple-mobile-web-app-title" content="My New App"'),
       );
       expect(output, contains('<title>My New App</title>'));
     });

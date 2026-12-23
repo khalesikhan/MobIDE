@@ -226,8 +226,8 @@ class FlutterTemplateMetadataTransformer {
         var text = _decode(content);
         text = _replaceRequired(
           text,
-          'apple-mobile-web-app-title="$_templatePackage"',
-          'apple-mobile-web-app-title="${_escapeHtml(displayName)}"',
+          'name="apple-mobile-web-app-title" content="$_templatePackage"',
+          'name="apple-mobile-web-app-title" content="${_escapeHtml(displayName)}"',
         );
         text = _replaceRequired(
           text,
