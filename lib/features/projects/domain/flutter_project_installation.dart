@@ -35,7 +35,8 @@ class ProjectInstallResult {
   const ProjectInstallResult.success({
     required this.projectName,
     required this.projectUri,
-  }) : error = null;
+  }) : error = null,
+       recoveryError = null;
 
   const ProjectInstallResult.failure(
     this.error, {
