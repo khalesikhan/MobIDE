@@ -345,7 +345,7 @@ class FlutterTemplateMetadataTransformer {
       (match) {
         final oldValue = match.group(2)!;
         if (replaceTemplateOrganization &&
-            !oldValue.startsWith('Copyright © 2026 $_templateOrganization.')) {
+            !oldValue.startsWith('Copyright (C) 2026 $_templateOrganization.')) {
           throw const FormatException(
             'Unexpected Windows LegalCopyright template value.',
           );

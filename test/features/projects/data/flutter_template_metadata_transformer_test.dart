@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/data/flutter_template_metadata_transformer.dart';
+import 'package:mobide/features/projects/data/flutter_template_archive_validator.dart';
 import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
 import 'package:mobide/features/projects/domain/flutter_template_validator.dart';
 
@@ -374,7 +376,7 @@ set(BINARY_NAME "mobide_template")
 VALUE "CompanyName", "com.example"
 VALUE "FileDescription", "mobide_template"
 VALUE "InternalName", "mobide_template"
-VALUE "LegalCopyright", "Copyright © 2026 com.example. All rights reserved."
+VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved."
 VALUE "OriginalFilename", "mobide_template.exe"
 VALUE "ProductName", "mobide_template"
 '''),
@@ -391,7 +393,7 @@ VALUE "ProductName", "mobide_template"
         output,
         contains(
           'VALUE "LegalCopyright", '
-          '"Copyright © 2026 org.example. All rights reserved."',
+          '"Copyright (C) 2026 org.example. All rights reserved."',
         ),
       );
       expect(
@@ -400,6 +402,45 @@ VALUE "ProductName", "mobide_template"
       );
       expect(output, contains('VALUE "ProductName", "My New App"'));
     });
+
+    test(
+      'validates and transforms the generated Flutter 3.50.3 template',
+      () async {
+        final templateFile = File(
+          'assets/templates/flutter-template-3.50.3.zip',
+        );
+        final validation = const FlutterTemplateArchiveValidator().validate(
+          await templateFile.readAsBytes(),
+        );
+
+        expect(
+          validation.isValid,
+          isTrue,
+          reason: 'Generated Flutter template validation failed: '
+              '${validation.error}',
+        );
+
+        final transformed = transformer.transform(
+          validation.template!,
+          metadata(),
+        );
+        final windowsResources = contentOf(
+          transformed,
+          'windows/runner/Runner.rc',
+        );
+
+        expect(
+          windowsResources,
+          contains(
+            'VALUE "LegalCopyright", '
+            '"Copyright (C) 2026 org.example.',
+          ),
+        );
+      },
+      skip: !File(
+        'assets/templates/flutter-template-3.50.3.zip',
+      ).existsSync(),
+    );
 
     test('updates README heading', () {
       final input = archive([
