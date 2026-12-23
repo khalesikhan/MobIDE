@@ -13,13 +13,13 @@ typedef ProjectRecentRegistrar = Future<void> Function({
 class FlutterProjectInstallationCoordinator
     implements FlutterProjectInstaller {
   FlutterProjectInstallationCoordinator({
-    required FlutterTemplateSource templateSource,
-    required FlutterTemplateValidator templateValidator,
-    required TemplateExtractor extractor,
-    required SafWorkspaceGateway workspaceGateway,
-    required SafFileManagerGateway fileManagerGateway,
-    required ProjectRecentRegistrar registerRecentProject,
-    ProjectMetadataValidator metadataValidator =
+    required FlutterTemplateSource templateSource, // ignore: prefer_initializing_formals
+    required FlutterTemplateValidator templateValidator, // ignore: prefer_initializing_formals
+    required TemplateExtractor extractor, // ignore: prefer_initializing_formals
+    required SafWorkspaceGateway workspaceGateway, // ignore: prefer_initializing_formals
+    required SafFileManagerGateway fileManagerGateway, // ignore: prefer_initializing_formals
+    required ProjectRecentRegistrar registerRecentProject, // ignore: prefer_initializing_formals
+    ProjectMetadataValidator metadataValidator = // ignore: prefer_initializing_formals
         const ProjectMetadataValidator(),
   })  : _templateSource = templateSource,
         _templateValidator = templateValidator,

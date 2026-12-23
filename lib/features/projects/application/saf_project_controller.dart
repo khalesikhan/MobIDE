@@ -8,7 +8,7 @@ import 'saf_project_session.dart';
 class SafProjectController extends ChangeNotifier {
   SafProjectController({
     SafProjectRepository? repository,
-    FlutterProjectInstaller? installer,
+    FlutterProjectInstaller? installer, // ignore: prefer_initializing_formals
   })  : _repository = repository ?? SafProjectRepository(),
         _installer = installer;
 

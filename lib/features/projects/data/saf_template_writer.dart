@@ -5,8 +5,8 @@ import 'saf_workspace_gateway.dart';
 
 class GatewaySafTemplateWriter implements SafTemplateWriter {
   GatewaySafTemplateWriter({
-    required SafWorkspaceGateway workspaceGateway,
-    required SafFileManagerGateway fileManagerGateway,
+    required SafWorkspaceGateway workspaceGateway, // ignore: prefer_initializing_formals
+    required SafFileManagerGateway fileManagerGateway, // ignore: prefer_initializing_formals
   })  : _workspaceGateway = workspaceGateway,
         _fileManagerGateway = fileManagerGateway;
 
