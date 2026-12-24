@@ -9,7 +9,7 @@ class ProjectFileSupport {
     'kt', 'java', 'groovy', 'plist', 'pbxproj', 'xcconfig',
     'entitlements', 'storyboard', 'xcscheme', 'strings',
     'h', 'hpp', 'c', 'cc', 'cpp', 'm', 'mm', 'cmake',
-    'make', 'html', 'css', 'scss', 'sass', 'less',
+    'make', 'scss', 'sass', 'less',
     'svg', 'graphql', 'gql', 'lock', 'gitignore',
   };
 
