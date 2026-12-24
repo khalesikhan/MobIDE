@@ -75,7 +75,7 @@ tester.view.devicePixelRatio = 1;
 
     await tester.drag(
       find.byKey(verticalResizeKey),
-      const Offset(0, -60),
+      const Offset(0, -80),
     );
     await tester.pump();
 
