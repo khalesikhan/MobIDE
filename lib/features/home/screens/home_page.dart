@@ -7,9 +7,7 @@ import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
 import '../../editor/utils/project_file_support.dart';
 import '../../projects/application/saf_project_controller.dart';
-import '../../projects/application/project_language.dart';
 import '../../projects/data/saf_workspace_gateway.dart';
-import '../../projects/presentation/new_project_language_page.dart';
 import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
 import '../../projects/domain/flutter_project_installation.dart';
@@ -501,16 +499,42 @@ class HomePage extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final displayNameController = TextEditingController();
     final directoryNameController = TextEditingController();
-    final organizationController = TextEditingController(text: 'com.example');
+    final organizationController =
+        TextEditingController(text: 'com.example');
+
     var directoryNameEdited = false;
     SafWorkspaceEntry? selectedLocation;
-    _NewProjectDetails? details;
+    ProjectInstallResult? result;
+
+    String installErrorMessage(ProjectInstallError error) {
+      return switch (error) {
+        ProjectInstallError.invalidMetadata => l10n.invalidProjectMetadata,
+        ProjectInstallError.templateUnavailable =>
+          l10n.installTemplateUnavailable,
+        ProjectInstallError.invalidTemplate => l10n.installInvalidTemplate,
+        ProjectInstallError.destinationUnavailable =>
+          l10n.installDestinationUnavailable,
+        ProjectInstallError.destinationConflict =>
+          l10n.installDestinationConflict,
+        ProjectInstallError.storageFailure => l10n.installStorageFailure,
+        ProjectInstallError.verificationFailed =>
+          l10n.installVerificationFailed,
+        ProjectInstallError.recentRegistrationFailed =>
+          l10n.installRecentRegistrationFailed,
+        ProjectInstallError.cancelled => l10n.installCancelled,
+        ProjectInstallError.unknown => l10n.installUnknownError,
+      };
+    }
 
     try {
-      details = await showDialog<_NewProjectDetails>(
+      result = await showDialog<ProjectInstallResult>(
         context: context,
+        barrierDismissible: false,
         builder: (dialogContext) {
           var attemptedContinue = false;
+          var isInstalling = false;
+          var progress = 0.0;
+          String? installError;
 
           return StatefulBuilder(
             builder: (context, setDialogState) {
@@ -525,8 +549,55 @@ class HomePage extends StatelessWidget {
                 packageName: directoryNameController.text.trim(),
                 organization: organization,
               );
+
               final validation =
                   const ProjectMetadataValidator().validate(metadata);
+
+              Future<void> startInstallation() async {
+                if (!validation.isValid) {
+                  setDialogState(() {
+                    attemptedContinue = true;
+                    installError = null;
+                  });
+                  return;
+                }
+
+                final location = selectedLocation;
+                if (location == null || isInstalling) return;
+
+                setDialogState(() {
+                  isInstalling = true;
+                  progress = 0;
+                  installError = null;
+                });
+
+                final installResult =
+                    await projectController.installFlutterProject(
+                  metadata: metadata,
+                  destinationDirectoryUri: location.uri,
+                  onProgress: (value) {
+                    if (!dialogContext.mounted) return;
+                    setDialogState(() {
+                      progress = value.clamp(0.0, 1.0).toDouble();
+                    });
+                  },
+                );
+
+                if (!dialogContext.mounted) return;
+
+                if (installResult == null || !installResult.isSuccess) {
+                  final error =
+                      installResult?.error ?? ProjectInstallError.unknown;
+
+                  setDialogState(() {
+                    isInstalling = false;
+                    installError = installErrorMessage(error);
+                  });
+                  return;
+                }
+
+                Navigator.pop(dialogContext, installResult);
+              }
 
               return AlertDialog(
                 title: Text(l10n.newProject),
@@ -540,6 +611,7 @@ class HomePage extends StatelessWidget {
                         TextField(
                           controller: displayNameController,
                           autofocus: true,
+                          enabled: !isInstalling,
                           maxLength: 50,
                           textCapitalization: TextCapitalization.words,
                           decoration: InputDecoration(
@@ -556,12 +628,13 @@ class HomePage extends StatelessWidget {
                                 offset: directoryNameController.text.length,
                               );
                             }
-                            setDialogState(() {});
+                            setDialogState(() { installError = null; });
                           },
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: directoryNameController,
+                          enabled: !isInstalling,
                           maxLength: 50,
                           decoration: InputDecoration(
                             labelText: l10n.projectDirectoryName,
@@ -570,24 +643,27 @@ class HomePage extends StatelessWidget {
                           ),
                           onChanged: (_) {
                             directoryNameEdited = true;
-                            setDialogState(() {});
+                            setDialogState(() { installError = null; });
                           },
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: organizationController,
+                          enabled: !isInstalling,
                           maxLength: 255,
                           decoration: InputDecoration(
                             labelText: l10n.organization,
                             hintText: l10n.organizationHint,
                             border: const OutlineInputBorder(),
                           ),
-                          onChanged: (_) => setDialogState(() {}),
+                          onChanged: (_) => setDialogState(() { installError = null; }),
                         ),
                         const SizedBox(height: 18),
                         Text(
                           l10n.projectLocation,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Row(
@@ -611,28 +687,33 @@ class HomePage extends StatelessWidget {
                             const SizedBox(width: 8),
                             IconButton(
                               tooltip: l10n.chooseFolder,
-                              onPressed: () async {
-                                final location = await projectController
-                                    .pickProjectLocation();
+                              onPressed: isInstalling
+                                  ? null
+                                  : () async {
+                                      final location =
+                                          await projectController
+                                              .pickProjectLocation();
 
-                                if (!dialogContext.mounted) return;
+                                      if (!dialogContext.mounted) return;
 
-                                if (location != null) {
-                                  setDialogState(() {
-                                    selectedLocation = location;
-                                  });
-                                } else if (projectController.errorMessage !=
-                                    null) {
-                                  ScaffoldMessenger.of(dialogContext)
-                                      .showSnackBar(
-                                    SnackBar(
-                                      content: Text(
-                                        projectController.errorMessage!,
-                                      ),
-                                    ),
-                                  );
-                                }
-                              },
+                                      if (location != null) {
+                                        setDialogState(() {
+                                          selectedLocation = location;
+                        installError = null;
+                                        });
+                                      } else if (projectController
+                                              .errorMessage !=
+                                          null) {
+                                        ScaffoldMessenger.of(dialogContext)
+                                            .showSnackBar(
+                                          SnackBar(
+                                            content: Text(
+                                              projectController.errorMessage!,
+                                            ),
+                                          ),
+                                        );
+                                      }
+                                    },
                               icon: const Icon(
                                 Icons.more_horiz_rounded,
                                 color: AppColors.orange,
@@ -659,39 +740,60 @@ class HomePage extends StatelessWidget {
                             style: const TextStyle(color: Colors.redAccent),
                           ),
                         ],
+                        if (installError != null) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            installError!,
+                            style: const TextStyle(
+                              color: Colors.redAccent,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
+                        if (isInstalling) ...[
+                          const SizedBox(height: 18),
+                          LinearProgressIndicator(
+                            value: progress,
+                            color: AppColors.orange,
+                            backgroundColor: AppColors.panel,
+                            minHeight: 6,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${(progress * 100).round()}%',
+                            textAlign: TextAlign.end,
+                            style: const TextStyle(
+                              color: AppColors.orange,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),
                 ),
                 actions: [
                   TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
+                    onPressed: isInstalling
+                        ? null
+                        : () => Navigator.pop(dialogContext),
                     child: Text(l10n.cancel),
                   ),
                   FilledButton(
-                    onPressed: selectedLocation == null
+                    onPressed: selectedLocation == null || isInstalling
                         ? null
-                        : () {
-                            if (!validation.isValid) {
-                              setDialogState(() {
-                                attemptedContinue = true;
-                              });
-                              return;
-                            }
-
-                            Navigator.pop(
-                              dialogContext,
-                              _NewProjectDetails(
-                                displayName:
-                                    displayNameController.text.trim(),
-                                directoryName:
-                                    directoryNameController.text.trim(),
-                                organization: organization,
-                                location: selectedLocation!,
-                              ),
-                            );
-                          },
-                    child: Text(l10n.continueLabel),
+                        : startInstallation,
+                    child: isInstalling
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.orange,
+                            ),
+                          )
+                        : Text(l10n.continueLabel),
                   ),
                 ],
               );
@@ -705,65 +807,11 @@ class HomePage extends StatelessWidget {
       organizationController.dispose();
     }
 
-    if (!context.mounted || details == null) return;
-
-    final languageId = await Navigator.of(context).push<String>(
-      MaterialPageRoute<String>(
-        builder: (_) => const NewProjectLanguagePage(),
-      ),
-    );
-
-    if (!context.mounted || languageId == null) return;
-
-    final language = ProjectLanguageRegistry.find(languageId);
-    if (language == null || !language.isEnabled) return;
-
-    final metadata = ProjectMetadata(
-      displayName: details.displayName,
-      directoryName: details.directoryName,
-      packageName: details.directoryName,
-      organization: details.organization,
-    );
-
-    final result = await projectController.installFlutterProject(
-      metadata: metadata,
-      destinationDirectoryUri: details.location.uri,
-    );
-
-    if (!context.mounted) return;
-
-    if (result == null || !result.isSuccess) {
-      final message = result == null
-          ? l10n.installUnknownError
-          : switch (result.error ?? ProjectInstallError.unknown) {
-              ProjectInstallError.invalidMetadata =>
-                l10n.invalidProjectMetadata,
-              ProjectInstallError.templateUnavailable =>
-                l10n.installTemplateUnavailable,
-              ProjectInstallError.invalidTemplate =>
-                l10n.installInvalidTemplate,
-              ProjectInstallError.destinationUnavailable =>
-                l10n.installDestinationUnavailable,
-              ProjectInstallError.destinationConflict =>
-                l10n.installDestinationConflict,
-              ProjectInstallError.storageFailure =>
-                l10n.installStorageFailure,
-              ProjectInstallError.verificationFailed =>
-                l10n.installVerificationFailed,
-              ProjectInstallError.recentRegistrationFailed =>
-                l10n.installRecentRegistrationFailed,
-              ProjectInstallError.cancelled => l10n.installCancelled,
-              ProjectInstallError.unknown => l10n.installUnknownError,
-            };
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
-      return;
-    }
+    if (!context.mounted || result == null || !result.isSuccess) return;
 
     final projectName = result.projectName;
     final projectUri = result.projectUri;
+
     if (projectName == null || projectUri == null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(l10n.installUnknownError)),
@@ -1079,18 +1127,4 @@ String _suggestProjectDirectoryName(String value) {
   }
 
   return name;
-}
-
-class _NewProjectDetails {
-  const _NewProjectDetails({
-    required this.displayName,
-    required this.directoryName,
-    required this.organization,
-    required this.location,
-  });
-
-  final String displayName;
-  final String directoryName;
-  final String organization;
-  final SafWorkspaceEntry location;
 }

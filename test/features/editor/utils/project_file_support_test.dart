@@ -12,6 +12,9 @@ void main() {
         'README.md',
         'config.json',
         'script.py',
+        'android/build.gradle.kts',
+        'ios/Runner/Info.plist',
+        'ios/Runner.xcodeproj/project.pbxproj',
       ]) {
         expect(ProjectFileSupport.isEditable(path), isTrue, reason: path);
       }
@@ -22,17 +25,34 @@ void main() {
       expect(ProjectFileSupport.isEditable('INDEX.HTML'), isTrue);
     });
 
-    test('rejects files without extensions', () {
-      expect(ProjectFileSupport.isEditable('Dockerfile'), isFalse);
-      expect(ProjectFileSupport.isEditable('README'), isFalse);
+    test('accepts known extensionless text files', () {
+      for (final path in [
+        'Dockerfile',
+        'Makefile',
+        'README',
+        'android/gradlew',
+      ]) {
+        expect(ProjectFileSupport.isEditable(path), isTrue, reason: path);
+      }
     });
 
-    test('rejects hidden files and trailing dots', () {
+    test('accepts known project dotfiles', () {
+      for (final path in [
+        '.gitignore',
+        '.gitattributes',
+        '.metadata',
+        '.editorconfig',
+      ]) {
+        expect(ProjectFileSupport.isEditable(path), isTrue, reason: path);
+      }
+    });
+
+    test('rejects unknown hidden files and trailing dots', () {
       expect(ProjectFileSupport.isEditable('.env'), isFalse);
       expect(ProjectFileSupport.isEditable('config.'), isFalse);
     });
 
-    test('rejects unsupported extensions', () {
+    test('rejects unsupported and binary files', () {
       for (final path in [
         'image.png',
         'archive.zip',

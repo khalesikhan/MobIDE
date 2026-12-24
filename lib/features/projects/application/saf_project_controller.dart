@@ -21,6 +21,7 @@ class SafProjectController extends ChangeNotifier {
   bool _isLoading = false;
   bool _isPickingProject = false;
   bool _isCreatingProject = false;
+  double _installationProgress = 0;
   bool _isDisposed = false;
   String? _errorMessage;
 
@@ -28,6 +29,7 @@ class SafProjectController extends ChangeNotifier {
   bool get isLoading => _isLoading;
   bool get isPickingProject => _isPickingProject;
   bool get isCreatingProject => _isCreatingProject;
+  double get installationProgress => _installationProgress;
   String? get errorMessage => _errorMessage;
 
   Future<void> initialize() async {
@@ -119,6 +121,7 @@ class SafProjectController extends ChangeNotifier {
   Future<ProjectInstallResult?> installFlutterProject({
     required ProjectMetadata metadata,
     required String destinationDirectoryUri,
+    void Function(double progress)? onProgress,
   }) async {
     if (_isCreatingProject || _isPickingProject) return null;
 
@@ -132,6 +135,7 @@ class SafProjectController extends ChangeNotifier {
     }
 
     _isCreatingProject = true;
+    _installationProgress = 0;
     _errorMessage = null;
     _notifyIfAlive();
 
@@ -139,6 +143,11 @@ class SafProjectController extends ChangeNotifier {
       final result = await installer.install(
         metadata,
         destinationDirectoryUri: destinationDirectoryUri,
+        onProgress: (progress) {
+          _installationProgress = progress;
+          _notifyIfAlive();
+          onProgress?.call(progress);
+        },
       );
 
       if (result.isSuccess) {
@@ -162,6 +171,7 @@ class SafProjectController extends ChangeNotifier {
       );
     } finally {
       _isCreatingProject = false;
+      _installationProgress = 0;
       _notifyIfAlive();
     }
   }

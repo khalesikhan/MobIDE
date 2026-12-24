@@ -1,3 +1,4 @@
+export 'src/diagnostics/editor_panel_dock.dart';
 export 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 export 'src/adapters/editor_engine_adapter.dart';

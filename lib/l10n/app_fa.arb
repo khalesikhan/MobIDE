@@ -71,5 +71,13 @@
   "projectDeleteSuccess": "پروژه حذف شد.",
   "projectInfoSaved": "اطلاعات پروژه ذخیره شد.",
   "projectRenameSuccess": "نام پوشه پروژه تغییر کرد.",
-  "projectActionFailed": "عملیات انجام نشد. دسترسی پروژه را بررسی و دوباره تلاش کنید."
+  "projectActionFailed": "عملیات انجام نشد. دسترسی پروژه را بررسی و دوباره تلاش کنید.",
+  "explorerPanelTitle": "کاوشگر",
+  "problemsPanelTitle": "مشکلات",
+  "explorerDockMoveLabel": "جابجایی کاوشگر",
+  "explorerDockMoveTooltip": "برای انتقال پنل کاوشگر بکشید",
+  "problemsDockMoveLabel": "جابجایی مشکلات",
+  "problemsDockMoveTooltip": "برای انتقال پنل مشکلات بکشید",
+  "explorerEmptyState": "در این پروژه فایلی وجود ندارد",
+  "explorerUnsupportedFileType": "این نوع فایل پشتیبانی نمی‌شود"
 }

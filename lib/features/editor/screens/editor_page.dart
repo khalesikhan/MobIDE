@@ -52,6 +52,10 @@ class _EditorPageState extends State<EditorPage> {
 
   bool _showSearchPanel = false;
   bool _showProblemsPanel = false;
+  bool _showExplorerPanel = false;
+  EditorPanelPosition _explorerPanelPosition = EditorPanelPosition.left;
+  double _explorerPanelHeight = 260;
+  double _explorerPanelWidth = 280;
   ProblemsPanelPosition _problemsPanelPosition =
       ProblemsPanelPosition.bottom;
   double _problemsPanelHeight = 230;
@@ -59,6 +63,7 @@ class _EditorPageState extends State<EditorPage> {
   List<EditorDiagnostic> _diagnostics = const [];
   String? _activePath;
   List<WorkspaceFile> _projectFiles = const [];
+  int _projectFilesRequestId = 0;
   bool _isSwitchingFile = false;
   bool _isSaving = false;
   bool _allowPop = false;
@@ -220,14 +225,16 @@ class _EditorPageState extends State<EditorPage> {
     final session = widget.session;
     if (session == null) return;
 
+    final requestId = ++_projectFilesRequestId;
+
     try {
       final files = await session.listFiles();
-      if (!mounted) return;
+      if (!mounted || requestId != _projectFilesRequestId) return;
       setState(() {
         _projectFiles = List<WorkspaceFile>.unmodifiable(files);
       });
     } catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _projectFilesRequestId) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Could not load project files: $error')),
       );
@@ -498,132 +505,136 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> _showProjectFiles() async {
     if (widget.session == null) return;
 
+    if (_showExplorerPanel) {
+      setState(() => _showExplorerPanel = false);
+      return;
+    }
+
     await _refreshProjectFiles();
     if (!mounted) return;
+    setState(() => _showExplorerPanel = true);
+  }
 
-    final selectedPath = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: _backgroundColor,
-      isScrollControlled: true,
-      builder: (context) {
-        final l10n = AppLocalizations.of(context)!;
+  Widget _buildExplorerPanel() {
+    final l10n = AppLocalizations.of(context)!;
 
-        return SafeArea(
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * 0.72,
-            child: Column(
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 8, 8),
+          child: Row(
+            children: [
+              const Icon(Icons.folder_open_rounded, color: _accentColor, size: 19),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  l10n.projectFilesTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: _textColor,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                    fontSize: 12,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: l10n.fileActionRefresh,
+                visualDensity: VisualDensity.compact,
+                onPressed: _refreshProjectFiles,
+                icon: const Icon(Icons.refresh_rounded, size: 19),
+              ),
+            ],
+          ),
+        ),
+        const Divider(height: 1, color: Color(0xFF34465A)),
+        SizedBox(
+          height: 44,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: Row(
               children: [
-                Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    16, 15, 12, 12,
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.folder_open_rounded,
-                        color: _accentColor,
-                        size: 21,
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          l10n.projectFilesTitle,
-                          style: const TextStyle(
-                            color: _textColor,
-                            fontWeight: FontWeight.w700,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: l10n.fileActionRefresh,
-                        onPressed: _refreshProjectFiles,
-                        icon: const Icon(
-                          Icons.refresh_rounded,
-                          color: _textColor,
-                        ),
-                      ),
-                    ],
-                  ),
+                IconButton(
+                  tooltip: l10n.fileActionNewFile,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.note_add_outlined, color: _accentColor),
                 ),
-                const Divider(
-                  height: 1,
-                  color: Color(0xFF34465A),
+                IconButton(
+                  tooltip: l10n.fileActionNewFolder,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.create_new_folder_outlined, color: _accentColor),
                 ),
-                SizedBox(
-                  height: 52,
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      children: [
-                        IconButton(
-                          tooltip: l10n.fileActionNewFile,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(
-                            Icons.note_add_outlined,
-                            color: _accentColor,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.fileActionNewFolder,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(
-                            Icons.create_new_folder_outlined,
-                            color: _accentColor,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: l10n.fileActionRename,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(Icons.drive_file_rename_outline),
-                        ),
-                        IconButton(
-                          tooltip: l10n.fileActionCopy,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(Icons.copy_outlined),
-                        ),
-                        IconButton(
-                          tooltip: l10n.fileActionMove,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(Icons.drive_file_move_outlined),
-                        ),
-                        IconButton(
-                          tooltip: l10n.fileActionDelete,
-                          onPressed: _showFileActionComingSoon,
-                          icon: const Icon(
-                            Icons.delete_outline_rounded,
-                            color: _accentColor,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                IconButton(
+                  tooltip: l10n.fileActionRename,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.drive_file_rename_outline),
                 ),
-                const Divider(
-                  height: 1,
-                  color: Color(0xFF34465A),
+                IconButton(
+                  tooltip: l10n.fileActionCopy,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.copy_outlined),
                 ),
-                Expanded(
-                  child: ProjectFileBrowser(
-                    files: _projectFiles,
-                    activePath: _activePath,
-                    dirtyPaths: _dirtyPaths,
-                    onFileSelected: (path) {
-                      Navigator.of(context).pop(path);
-                    },
-                  ),
+                IconButton(
+                  tooltip: l10n.fileActionMove,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.drive_file_move_outlined),
+                ),
+                IconButton(
+                  tooltip: l10n.fileActionDelete,
+                  onPressed: _showFileActionComingSoon,
+                  icon: const Icon(Icons.delete_outline_rounded, color: _accentColor),
                 ),
               ],
             ),
           ),
-        );
-      },
+        ),
+        const Divider(height: 1, color: Color(0xFF34465A)),
+        Expanded(
+          child: ProjectFileBrowser(
+            files: _projectFiles,
+            activePath: _activePath,
+            dirtyPaths: _dirtyPaths,
+            onFileSelected: (path) => _selectProjectFile(path),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildEditorWithProblemsPanel() {
+    final l10n = AppLocalizations.of(context)!;
+    final editor = CodeEditorSurface(
+      controller: _textController,
+      focusNode: _editorFocusNode,
     );
 
-    if (selectedPath != null && mounted) {
-      await _selectProjectFile(selectedPath);
-    }
+    if (!_showProblemsPanel) return editor;
+
+    return ProblemsPanelDock(
+      position: _problemsPanelPosition,
+      height: _problemsPanelHeight,
+      width: _problemsPanelWidth,
+      panelLabel: l10n.problemsPanelTitle,
+      moveLabel: l10n.problemsDockMoveLabel,
+      moveTooltip: l10n.problemsDockMoveTooltip,
+      onPositionChanged: (position) {
+        setState(() => _problemsPanelPosition = position);
+      },
+      onHeightChanged: (height) {
+        setState(() => _problemsPanelHeight = height);
+      },
+      onWidthChanged: (width) {
+        setState(() => _problemsPanelWidth = width);
+      },
+      editor: editor,
+      panel: ProblemsPanel(
+        diagnostics: _diagnostics,
+        source: _textController.text,
+        onDiagnosticSelected: _selectDiagnostic,
+      ),
+    );
   }
 
   void _showFileActionComingSoon() {
@@ -994,40 +1005,33 @@ class _EditorPageState extends State<EditorPage> {
               children: [
                 if (_showSearchPanel) _buildSearchPanel(),
                 Expanded(
-                  child: _showProblemsPanel
-                      ? ProblemsPanelDock(
-                          position: _problemsPanelPosition,
-                          height: _problemsPanelHeight,
-                          width: _problemsPanelWidth,
+                  child: _showExplorerPanel
+                      ? EditorPanelDock(
+                          position: _explorerPanelPosition,
+                          height: _explorerPanelHeight,
+                          width: _explorerPanelWidth,
+                          keyPrefix: 'explorer-panel',
+                          panelLabel: AppLocalizations.of(context)!.explorerPanelTitle,
+                          moveLabel: AppLocalizations.of(context)!.explorerDockMoveLabel,
+                          moveTooltip: AppLocalizations.of(context)!.explorerDockMoveTooltip,
                           onPositionChanged: (position) {
-                            setState(() {
-                              _problemsPanelPosition = position;
-                            });
+                            setState(() => _explorerPanelPosition = position);
                           },
                           onHeightChanged: (height) {
-                            setState(() {
-                              _problemsPanelHeight = height;
-                            });
+                            setState(() => _explorerPanelHeight = height);
                           },
                           onWidthChanged: (width) {
-                            setState(() {
-                              _problemsPanelWidth = width;
-                            });
+                            setState(() => _explorerPanelWidth = width);
                           },
-                          editor: CodeEditorSurface(
-                            controller: _textController,
-                            focusNode: _editorFocusNode,
-                          ),
-                          panel: ProblemsPanel(
-                            diagnostics: _diagnostics,
-                            source: _textController.text,
-                            onDiagnosticSelected: _selectDiagnostic,
+                          editor: _buildEditorWithProblemsPanel(),
+                          panel: Directionality(
+                            textDirection: Localizations.localeOf(context).languageCode == 'fa'
+                                ? TextDirection.rtl
+                                : TextDirection.ltr,
+                            child: _buildExplorerPanel(),
                           ),
                         )
-                      : CodeEditorSurface(
-                          controller: _textController,
-                          focusNode: _editorFocusNode,
-                        ),
+                      : _buildEditorWithProblemsPanel(),
                 ),
                 ProgrammingKeyboard(onInsert: _insertKeyboardText),
               ],
