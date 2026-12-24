@@ -124,7 +124,9 @@ class WorkspaceDocumentSession {
     final normalizedPath = normalizeWorkspacePath(path);
 
     if ((_pendingSavesByPath[normalizedPath] ?? 0) > 0) {
-      throw StateError('Cannot close a document while it is being saved: $normalizedPath');
+      throw StateError(
+        'Cannot close a document while it is being saved: $normalizedPath',
+      );
     }
 
     return openDocuments.close(

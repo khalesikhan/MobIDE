@@ -217,7 +217,10 @@ void main() {
       allowWriteToFinish.complete();
       await save;
 
-      expect(await delayedWorkspace.readFile('lib/main.dart'), 'saving version');
+      expect(
+        await delayedWorkspace.readFile('lib/main.dart'),
+        'saving version',
+      );
       expect(delayedSession.isDirty('lib/main.dart'), isTrue);
     });
 
@@ -402,7 +405,6 @@ void main() {
   });
 }
 
-
 class _FirstWriteDelayedWorkspaceFileSystem implements WorkspaceFileSystem {
   _FirstWriteDelayedWorkspaceFileSystem({
     required this.delegate,
@@ -422,7 +424,8 @@ class _FirstWriteDelayedWorkspaceFileSystem implements WorkspaceFileSystem {
   Future<bool> exists(String relativePath) => delegate.exists(relativePath);
 
   @override
-  Future<String> readFile(String relativePath) => delegate.readFile(relativePath);
+  Future<String> readFile(String relativePath) =>
+      delegate.readFile(relativePath);
 
   @override
   Future<void> writeFile(String relativePath, String content) async {
@@ -437,7 +440,8 @@ class _FirstWriteDelayedWorkspaceFileSystem implements WorkspaceFileSystem {
   }
 
   @override
-  Future<bool> deleteFile(String relativePath) => delegate.deleteFile(relativePath);
+  Future<bool> deleteFile(String relativePath) =>
+      delegate.deleteFile(relativePath);
 }
 
 class _FailFirstWriteWorkspaceFileSystem implements WorkspaceFileSystem {
