@@ -93,7 +93,9 @@ void main() {
       expect(session.isDirty('lib/main.dart'), isFalse);
     });
 
-    test('serializes consecutive saves and persists the latest document', () async {
+    test(
+      'serializes consecutive saves and persists the latest document',
+      () async {
       final firstWriteStarted = Completer<void>();
       final allowFirstWriteToFinish = Completer<void>();
       final delayedFileSystem = _FirstWriteDelayedWorkspaceFileSystem(
@@ -348,8 +350,9 @@ void main() {
       expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
     });
 
-    test('does not close the session when dirty documents are protected',
-        () async {
+    test(
+      'does not close the session when dirty documents are protected',
+      () async {
       final original = await session.openFile('lib/main.dart');
 
       session.updateDocument(
