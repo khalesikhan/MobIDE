@@ -37,8 +37,8 @@ class SafProjectSession {
     documentSession.updateDocument(path, document);
   }
 
-  Future<void> saveFile(String path) {
-    return documentSession.saveFile(path);
+  Future<void> saveFile(String path) async {
+    await documentSession.saveFile(path);
   }
 
   bool isDirty(String path) => documentSession.isDirty(path);
