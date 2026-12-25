@@ -227,7 +227,8 @@ void main() {
       expect(delayedSession.isDirty('lib/main.dart'), isTrue);
     });
 
-    test('recovers after a failed save and releases pending counters', () async {
+    test('recovers after a failed save and releases pending counters',
+        () async {
       final failingFileSystem = _FailFirstWriteWorkspaceFileSystem(
         delegate: fileSystem,
       );
