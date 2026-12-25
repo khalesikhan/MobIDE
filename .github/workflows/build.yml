@@ -28,7 +28,13 @@ jobs:
 
       - name: Format engine sources
         working-directory: packages/mobide_editor_engine
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: |
+          dart format lib test
+          git diff --check
+          if ! git diff --quiet -- lib test; then
+            git --no-pager diff -- lib test
+            exit 1
+          fi
 
       - name: Analyze engine
         working-directory: packages/mobide_editor_engine
