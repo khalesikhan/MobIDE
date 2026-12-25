@@ -97,7 +97,8 @@ class _EditorPageState extends State<EditorPage> {
     if (session != null) {
       unawaited(_refreshProjectFiles());
       if (session is EditorSessionPathChanges) {
-        _pathChangesSubscription = session.pathChanges.listen(
+        _pathChangesSubscription =
+              (session as EditorSessionPathChanges).pathChanges.listen(
         (mappings) => unawaited(_handleSessionPathChanges(mappings)),
       );
       }

@@ -15,33 +15,41 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
   }) : documentSession = WorkspaceDocumentSession(workspace: workspace);
 
   final SafProjectRecord project;
+  @override
   final EditorWorkspace workspace;
   final SafFileManagerService? fileManager;
   final WorkspaceDocumentSession documentSession;
 
+  @override
   OpenDocumentStore get openDocuments => documentSession.openDocuments;
 
   final StreamController<Map<String, String>> _pathChanges =
       StreamController<Map<String, String>>.broadcast(sync: true);
 
+  @override
   Stream<Map<String, String>> get pathChanges => _pathChanges.stream;
 
+  @override
   Future<List<WorkspaceFile>> listFiles() async {
     return documentSession.listFiles();
   }
 
+  @override
   Future<EditorDocument> openFile(String path) {
     return documentSession.openFile(path);
   }
 
+  @override
   void updateDocument(String path, EditorDocument document) {
     documentSession.updateDocument(path, document);
   }
 
+  @override
   Future<void> saveFile(String path) async {
     await documentSession.saveFile(path);
   }
 
+  @override
   bool isDirty(String path) => documentSession.isDirty(path);
 
   Future<SafWorkspaceEntry> rename(
@@ -176,6 +184,7 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
     _pathChanges.add(Map.unmodifiable(changedMappings));
   }
 
+  @override
   EditorDocument? closeFile(
     String path, {
     bool discardChanges = false,
@@ -186,6 +195,7 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
     );
   }
 
+  @override
   void close({
     bool discardChanges = false,
   }) {
