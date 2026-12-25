@@ -96,51 +96,52 @@ void main() {
     test(
       'serializes consecutive saves and persists the latest document',
       () async {
-      final firstWriteStarted = Completer<void>();
-      final allowFirstWriteToFinish = Completer<void>();
-      final delayedFileSystem = _FirstWriteDelayedWorkspaceFileSystem(
-        delegate: fileSystem,
-        firstWriteStarted: firstWriteStarted,
-        allowFirstWriteToFinish: allowFirstWriteToFinish,
-      );
-      final delayedWorkspace = EditorWorkspace(
-        id: 'serialized-workspace',
-        rootPath: '/workspaces/serialized',
-        fileSystem: delayedFileSystem,
-      );
-      final delayedSession = WorkspaceDocumentSession(
-        workspace: delayedWorkspace,
-      );
+        final firstWriteStarted = Completer<void>();
+        final allowFirstWriteToFinish = Completer<void>();
+        final delayedFileSystem = _FirstWriteDelayedWorkspaceFileSystem(
+          delegate: fileSystem,
+          firstWriteStarted: firstWriteStarted,
+          allowFirstWriteToFinish: allowFirstWriteToFinish,
+        );
+        final delayedWorkspace = EditorWorkspace(
+          id: 'serialized-workspace',
+          rootPath: '/workspaces/serialized',
+          fileSystem: delayedFileSystem,
+        );
+        final delayedSession = WorkspaceDocumentSession(
+          workspace: delayedWorkspace,
+        );
 
-      final original = await delayedSession.openFile('lib/main.dart');
+        final original = await delayedSession.openFile('lib/main.dart');
 
-      delayedSession.updateDocument(
-        'lib/main.dart',
-        original.copyWith(text: 'first version', revision: 1),
-      );
-      final firstSave = delayedSession.saveFile('lib/main.dart');
+        delayedSession.updateDocument(
+          'lib/main.dart',
+          original.copyWith(text: 'first version', revision: 1),
+        );
+        final firstSave = delayedSession.saveFile('lib/main.dart');
 
-      await firstWriteStarted.future;
+        await firstWriteStarted.future;
 
-      delayedSession.updateDocument(
-        'lib/main.dart',
-        original.copyWith(text: 'latest version', revision: 2),
-      );
-      final secondSave = delayedSession.saveFile('lib/main.dart');
+        delayedSession.updateDocument(
+          'lib/main.dart',
+          original.copyWith(text: 'latest version', revision: 2),
+        );
+        final secondSave = delayedSession.saveFile('lib/main.dart');
 
-      allowFirstWriteToFinish.complete();
-      await Future.wait([firstSave, secondSave]);
+        allowFirstWriteToFinish.complete();
+        await Future.wait([firstSave, secondSave]);
 
-      expect(
-        delayedFileSystem.writtenContents,
-        ['first version', 'latest version'],
-      );
-      expect(
-        await delayedWorkspace.readFile('lib/main.dart'),
-        'latest version',
-      );
-      expect(delayedSession.isDirty('lib/main.dart'), isFalse);
-    });
+        expect(
+          delayedFileSystem.writtenContents,
+          ['first version', 'latest version'],
+        );
+        expect(
+          await delayedWorkspace.readFile('lib/main.dart'),
+          'latest version',
+        );
+        expect(delayedSession.isDirty('lib/main.dart'), isFalse);
+      },
+    );
 
     test('prevents closing while a save is in progress', () async {
       final writeStarted = Completer<void>();
@@ -353,17 +354,18 @@ void main() {
     test(
       'does not close the session when dirty documents are protected',
       () async {
-      final original = await session.openFile('lib/main.dart');
+        final original = await session.openFile('lib/main.dart');
 
-      session.updateDocument(
-        'lib/main.dart',
-        original.copyWith(text: 'changed', revision: 1),
-      );
+        session.updateDocument(
+          'lib/main.dart',
+          original.copyWith(text: 'changed', revision: 1),
+        );
 
-      expect(session.close, throwsStateError);
-      expect(session.isClosed, isFalse);
-      expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
-    });
+        expect(session.close, throwsStateError);
+        expect(session.isClosed, isFalse);
+        expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
+      },
+    );
 
     test('closes all documents when discard is explicit', () async {
       await session.openFile('lib/main.dart');
