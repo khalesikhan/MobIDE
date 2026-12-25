@@ -11,69 +11,37 @@ class SafProjectSession {
     required this.project,
     required this.workspace,
     this.fileManager,
-  });
+  }) : documentSession = WorkspaceDocumentSession(workspace: workspace);
 
   final SafProjectRecord project;
   final EditorWorkspace workspace;
   final SafFileManagerService? fileManager;
-  final OpenDocumentStore openDocuments = OpenDocumentStore();
+  final WorkspaceDocumentSession documentSession;
 
-  bool _isClosed = false;
+  OpenDocumentStore get openDocuments => documentSession.openDocuments;
 
   final StreamController<Map<String, String>> _pathChanges =
       StreamController<Map<String, String>>.broadcast(sync: true);
 
   Stream<Map<String, String>> get pathChanges => _pathChanges.stream;
 
-  Future<List<WorkspaceFile>> listFiles() async {
-    _ensureOpen();
-    return workspace.listFiles();
+  Future<List<WorkspaceFile>> listFiles() {
+    return documentSession.listFiles();
   }
 
-  Future<EditorDocument> openFile(String path) async {
-    _ensureOpen();
-    final normalizedPath = WorkspaceFile(path: path).path;
-    final existing = openDocuments.get(normalizedPath);
-    if (existing != null) return existing;
-
-    final text = await workspace.readFile(normalizedPath);
-    _ensureOpen();
-
-    final document = EditorDocument(
-      id: '${workspace.id}:$normalizedPath',
-      text: text,
-    );
-
-    openDocuments.open(
-      normalizedPath,
-      document,
-      savedText: text,
-    );
-    return document;
+  Future<EditorDocument> openFile(String path) {
+    return documentSession.openFile(path);
   }
 
   void updateDocument(String path, EditorDocument document) {
-    _ensureOpen();
-    openDocuments.update(path, document);
+    documentSession.updateDocument(path, document);
   }
 
-  Future<void> saveFile(String path) async {
-    _ensureOpen();
-    final document = openDocuments.get(path);
-    if (document == null) {
-      throw StateError('Document is not open: $path');
-    }
-
-    await workspace.writeFile(path, document.text);
-    if (_isClosed) return;
-
-    final latest = openDocuments.get(path);
-    if (latest != null && latest.text == document.text) {
-      openDocuments.markSaved(path);
-    }
+  Future<void> saveFile(String path) {
+    return documentSession.saveFile(path);
   }
 
-  bool isDirty(String path) => openDocuments.isDirty(path);
+  bool isDirty(String path) => documentSession.isDirty(path);
 
   Future<SafWorkspaceEntry> rename(
     String path,
@@ -159,7 +127,7 @@ class SafProjectSession {
   }
 
   void _ensureOpen() {
-    if (_isClosed) {
+    if (documentSession.isClosed) {
       throw StateError('Project session is closed.');
     }
   }
@@ -179,7 +147,7 @@ class SafProjectSession {
   void _validateOpenPathMappings(
     Map<String, String> pathMappings,
   ) {
-    if (_isClosed) return;
+    if (documentSession.isClosed) return;
 
     final openMappings = _openDocumentMappings(pathMappings);
     if (openMappings.isNotEmpty) {
@@ -190,7 +158,7 @@ class SafProjectSession {
   void _applyOpenPathMappings(
     Map<String, String> pathMappings,
   ) {
-    if (_isClosed) return;
+    if (documentSession.isClosed) return;
 
     final openMappings = _openDocumentMappings(pathMappings);
     if (openMappings.isEmpty) return;
@@ -211,8 +179,7 @@ class SafProjectSession {
     String path, {
     bool discardChanges = false,
   }) {
-    _ensureOpen();
-    return openDocuments.close(
+    return documentSession.closeFile(
       path,
       discardChanges: discardChanges,
     );
@@ -221,11 +188,10 @@ class SafProjectSession {
   void close({
     bool discardChanges = false,
   }) {
-    if (_isClosed) return;
+    if (documentSession.isClosed) return;
 
-    // If clearing fails because of unsaved changes, keep the session open.
-    openDocuments.clear(discardChanges: discardChanges);
-    _isClosed = true;
+    documentSession.close(discardChanges: discardChanges);
     unawaited(_pathChanges.close());
   }
+
 }
