@@ -123,4 +123,72 @@ void main() {
       await tester.pumpAndSettle();
     },
   );
+
+  testWidgets(
+    'protects edited scratch document until save-as or explicit discard',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const EditorPage(),
+                      ),
+                    );
+                  },
+                  child: const Text('Open editor'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open editor'));
+      await tester.pumpAndSettle();
+
+      final editorField = find.byType(TextField);
+      expect(editorField, findsOneWidget);
+
+      await tester.enterText(
+        editorField,
+        'void main() { print("scratch edited"); }',
+      );
+      await tester.pump();
+
+      // Saving a pathless scratch document must not silently exit.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await tester.tap(find.text('Save and exit'));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Save the temporary document with Save As before exiting.'),
+        findsOneWidget,
+      );
+      expect(find.byType(EditorPage), findsOneWidget);
+
+      // Explicit discard is allowed to close the editor.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Unsaved changes'), findsOneWidget);
+      await tester.tap(find.text('Discard changes'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(EditorPage), findsNothing);
+      expect(find.text('Open editor'), findsOneWidget);
+    },
+  );
 }

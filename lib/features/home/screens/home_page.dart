@@ -5,6 +5,7 @@ import '../../../core/constants/app_colors.dart';
 import '../../../l10n/generated/app_localizations.dart';
 import '../../../shared/widgets/language_card.dart';
 import '../../editor/screens/editor_page.dart';
+import '../../editor/application/workspace_editor_session.dart';
 import '../../editor/utils/project_file_support.dart';
 import '../../projects/application/saf_project_controller.dart';
 import '../../projects/data/saf_workspace_gateway.dart';
@@ -181,7 +182,32 @@ class HomePage extends StatelessWidget {
                 ],
               ),
             ),
-            const SizedBox(height: 30),
+            const SizedBox(height: 12),
+                            SizedBox(
+                              width: double.infinity,
+                              height: 50,
+                              child: OutlinedButton.icon(
+                                onPressed: () => _openGeneralWorkspace(context),
+                                icon: const Icon(Icons.folder_open_rounded),
+                                label: Text(
+                                  l10n.openWorkspace,
+                                  style: const TextStyle(
+                                    fontSize: 15,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.orange,
+                                  side: const BorderSide(
+                                    color: AppColors.orange,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(13),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 30),
             Directionality(
               textDirection: TextDirection.ltr,
               child: Row(
@@ -861,6 +887,43 @@ class HomePage extends StatelessWidget {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n.installUnknownError)),
         );
+      }
+    } finally {
+      if (!ownershipTransferred && session != null) {
+        session.close(discardChanges: true);
+      }
+    }
+  }
+
+  Future<void> _openGeneralWorkspace(BuildContext context) async {
+    WorkspaceEditorSession? session;
+    var ownershipTransferred = false;
+
+    try {
+      session = await projectController.pickGeneralWorkspace();
+
+      if (session == null) {
+        if (context.mounted && projectController.errorMessage != null) {
+          final l10n = AppLocalizations.of(context)!;
+          _showProjectMessage(context, l10n.openWorkspaceFailed);
+        }
+        return;
+      }
+
+      if (!context.mounted) return;
+
+      final navigation = Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) => EditorPage(session: session!),
+        ),
+      );
+
+      ownershipTransferred = true;
+      await navigation;
+    } catch (_) {
+      if (context.mounted) {
+        final l10n = AppLocalizations.of(context)!;
+        _showProjectMessage(context, l10n.openWorkspaceFailed);
       }
     } finally {
       if (!ownershipTransferred && session != null) {

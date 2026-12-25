@@ -358,6 +358,20 @@ class SafProjectRepository {
     );
   }
 
+  Future<EditorWorkspace?> pickGeneralWorkspace() async {
+    final directory = await pickProjectLocation();
+    if (directory == null) return null;
+
+    return EditorWorkspace(
+      id: 'saf:${directory.uri}',
+      rootPath: directory.uri,
+      fileSystem: SafWorkspaceFileSystem(
+        rootUri: directory.uri,
+        gateway: _gateway,
+      ),
+    );
+  }
+
 
   String _validateProjectName(String value) {
     final name = value.trim();

@@ -6,6 +6,7 @@ import '../data/saf_project_repository.dart';
 import '../data/saf_workspace_gateway.dart';
 import '../domain/flutter_project_installation.dart';
 import 'saf_project_session.dart';
+import '../../editor/application/workspace_editor_session.dart';
 
 class SafProjectController extends ChangeNotifier {
   SafProjectController({
@@ -183,6 +184,27 @@ class SafProjectController extends ChangeNotifier {
       workspace: workspace,
       fileManager: _repository.createFileManagerService(project),
     );
+  }
+
+  Future<WorkspaceEditorSession?> pickGeneralWorkspace() async {
+    if (_isPickingProject || _isCreatingProject) return null;
+
+    _isPickingProject = true;
+    _errorMessage = null;
+    _notifyIfAlive();
+
+    try {
+      final workspace = await _repository.pickGeneralWorkspace();
+      if (workspace == null) return null;
+
+      return WorkspaceEditorSession(workspace: workspace);
+    } catch (error) {
+      _errorMessage = error.toString();
+      return null;
+    } finally {
+      _isPickingProject = false;
+      _notifyIfAlive();
+    }
   }
 
 

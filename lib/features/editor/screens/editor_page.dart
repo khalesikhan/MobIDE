@@ -5,7 +5,8 @@ import 'package:mobide_editor_flutter/mobide_editor_flutter.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
 
-import '../../projects/application/saf_project_session.dart';
+import '../application/editor_session.dart';
+import '../application/editor_document_manager.dart';
 import '../utils/project_file_support.dart';
 import '../widgets/project_file_browser.dart';
 import '../widgets/code_editor_surface.dart';
@@ -18,12 +19,11 @@ class EditorPage extends StatefulWidget {
     this.initialPath,
     this.initialDocument,
   }) : assert(
-         session == null ||
-             (initialPath != null && initialDocument != null),
-         'A project session requires an initial file path and document.',
-       );
+          (initialPath == null) == (initialDocument == null),
+          'An initial path and document must be provided together.',
+        );
 
-  final SafProjectSession? session;
+  final EditorSession? session;
   final String? initialPath;
   final EditorDocument? initialDocument;
 
@@ -38,6 +38,7 @@ class _EditorPageState extends State<EditorPage> {
   static const _accentColor = Color(0xFFFF7547);
 
   late EditorController _engine;
+  late EditorDocumentManager _documentManager;
   late FlutterTextEditorAdapter _adapter;
   late TextEditingController _textController;
 
@@ -73,39 +74,54 @@ class _EditorPageState extends State<EditorPage> {
   void initState() {
     super.initState();
 
-    _engine = EditorController(
-      document: widget.initialDocument ??
-          const EditorDocument(
-            id: 'mobide-welcome',
-            text: '''void main() {
+    const welcomeDocument = EditorDocument(
+      id: 'mobide-welcome',
+      text: '''void main() {
   final appName = 'MobIDE';
   print('Welcome to \$appName');
 }''',
-          ),
+    );
+
+    _documentManager = EditorDocumentManager(
+      initialScratchDocument: widget.initialPath == null
+          ? (widget.initialDocument ?? welcomeDocument)
+          : welcomeDocument,
+    );
+
+    _engine = EditorController(
+      document: widget.initialDocument ?? _documentManager.scratchDocument,
     );
 
     _activePath = widget.initialPath;
     final session = widget.session;
     if (session != null) {
       unawaited(_refreshProjectFiles());
-      _pathChangesSubscription = session.pathChanges.listen(
+      if (session is EditorSessionPathChanges) {
+        _pathChangesSubscription = session.pathChanges.listen(
         (mappings) => unawaited(_handleSessionPathChanges(mappings)),
       );
+      }
     }
     _adapter = FlutterTextEditorAdapter();
     unawaited(_adapter.attach(_engine));
     _textController = _adapter.textController;
 
-    if (widget.session != null && widget.initialPath != null) {
-      _documentSubscription = _engine.documentChanges.listen((document) {
-        final activePath = _activePath;
-        if (activePath == null) return;
-        widget.session!.updateDocument(activePath, document);
-      });
-    }
+    _documentSubscription = _engine.documentChanges.listen((document) {
+      final activePath = _activePath;
 
-    final currentPath = widget.initialPath ?? 'main.dart';
-    if (currentPath.toLowerCase().endsWith('.dart')) {
+      if (activePath == null) {
+        _documentManager.updateScratchDocument(document);
+        return;
+      }
+
+      final session = widget.session;
+      if (session != null) {
+        session.updateDocument(activePath, document);
+      }
+    });
+
+    final currentPath = widget.initialPath;
+    if (currentPath != null && currentPath.toLowerCase().endsWith('.dart')) {
       final diagnosticsController = SyntaxDiagnosticsController(
         textController: _textController,
         path: currentPath,
@@ -250,6 +266,10 @@ class _EditorPageState extends State<EditorPage> {
         .toSet();
   }
 
+  bool get _hasUnsavedChanges =>
+      _documentManager.isScratchDirty || _dirtyPaths.isNotEmpty;
+
+
   Future<void> _saveCurrentFile() async {
     final session = widget.session;
     final path = _activePath;
@@ -349,15 +369,15 @@ class _EditorPageState extends State<EditorPage> {
 
       pendingDocumentSubscription =
           newEngine.documentChanges.listen((updatedDocument) {
-        final activePath = _activePath;
-        if (activePath == null) return;
-        session.updateDocument(activePath, updatedDocument);
+        session.updateDocument(path, updatedDocument);
       });
 
       final previousPath = _activePath;
-      if (previousPath != null) {
-        session.updateDocument(previousPath, _engine.document);
-      }
+    if (previousPath != null) {
+      session.updateDocument(previousPath, _engine.document);
+    } else {
+      _documentManager.updateScratchDocument(_engine.document);
+    }
 
       final oldEngine = _engine;
       final oldAdapter = _adapter;
@@ -439,7 +459,7 @@ class _EditorPageState extends State<EditorPage> {
     final session = widget.session;
 
     try {
-      if (session == null || _dirtyPaths.isEmpty) {
+      if (!_hasUnsavedChanges) {
         session?.close();
         if (!mounted) return;
         setState(() => _allowPop = true);
@@ -448,7 +468,6 @@ class _EditorPageState extends State<EditorPage> {
       }
 
       final l10n = AppLocalizations.of(context)!;
-
       final choice = await showDialog<String>(
         context: context,
         barrierDismissible: false,
@@ -475,19 +494,30 @@ class _EditorPageState extends State<EditorPage> {
       if (!mounted || choice == null || choice == 'cancel') return;
 
       if (choice == 'save') {
-        final activePath = _activePath;
-        if (activePath != null) {
-          session.updateDocument(activePath, _engine.document);
+        if (_documentManager.isScratchDirty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n.scratchSaveAsRequired)),
+          );
+          return;
         }
 
-        for (final path in _dirtyPaths.toList()) {
-          await session.saveFile(path);
+        if (session != null) {
+          final activePath = _activePath;
+          if (activePath != null) {
+            session.updateDocument(activePath, _engine.document);
+          }
+
+          for (final path in _dirtyPaths.toList()) {
+            await session.saveFile(path);
+          }
         }
-      } else if (choice != 'discard') {
+      } else if (choice == 'discard') {
+        _documentManager.discardScratchChanges();
+      } else {
         return;
       }
 
-      session.close(discardChanges: choice == 'discard');
+      session?.close(discardChanges: choice == 'discard');
 
       if (!mounted) return;
       setState(() => _allowPop = true);
