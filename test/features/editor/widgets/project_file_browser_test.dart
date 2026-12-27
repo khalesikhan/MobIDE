@@ -571,7 +571,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: ProjectFileBrowser(
-            files: const [
+            files: [
               WorkspaceFile(path: 'lib/main.dart'),
             ],
             activePath: null,
@@ -774,7 +774,7 @@ void main() {
         home: Scaffold(
           body: StatefulBuilder(
             builder: (context, setState) => ProjectFileBrowser(
-              files: const [
+              files: [
                 WorkspaceFile(path: 'lib/main.dart'),
                 WorkspaceFile(path: 'README.md'),
               ],

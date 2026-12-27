@@ -40,7 +40,6 @@ class WorkspaceEditorSession
 
   final WorkspaceDocumentSession documentSession;
 
-  @override
   final EditorFileOperations? fileOperations;
 
   final StreamController<Map<String, String>> _pathChanges =

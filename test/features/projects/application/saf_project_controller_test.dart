@@ -2,7 +2,6 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/application/saf_project_controller.dart';
 import 'package:mobide/features/projects/data/saf_project_repository.dart';
-import 'package:mobide/features/editor/application/workspace_editor_session.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
 import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
 

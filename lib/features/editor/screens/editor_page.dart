@@ -173,9 +173,6 @@ class _EditorPageState extends State<EditorPage> {
     final newActivePath = activePath == null
         ? null
         : _mapWorkspacePath(activePath, changedMappings);
-    final activePathChanged =
-        newActivePath != null && newActivePath != activePath;
-
     final selectedPath = _selectedExplorerPath;
     final newSelectedPath = selectedPath == null
         ? null
@@ -185,7 +182,7 @@ class _EditorPageState extends State<EditorPage> {
       _selectedExplorerPath = newSelectedPath;
     }
 
-    if (activePathChanged && newActivePath != null) {
+    if (newActivePath != null && newActivePath != activePath) {
       final mappedActivePath = newActivePath;
       _activePath = mappedActivePath;
 
@@ -339,11 +336,9 @@ class _EditorPageState extends State<EditorPage> {
         _showExplorerPanel = true;
       });
 
-      if (attachedSession is EditorSessionPathChanges) {
-        _pathChangesSubscription = attachedSession.pathChanges.listen(
-          (mappings) => unawaited(_handleSessionPathChanges(mappings)),
-        );
-      }
+      _pathChangesSubscription = attachedSession.pathChanges.listen(
+        (mappings) => unawaited(_handleSessionPathChanges(mappings)),
+      );
 
       await _refreshProjectFiles();
     } catch (error) {
@@ -796,12 +791,22 @@ class _EditorPageState extends State<EditorPage> {
     _handleExplorerAction(action);
   }
 
+  EditorSessionFileOperations? _fileOperationsFor(
+    EditorSession? session,
+  ) {
+    if (session is WorkspaceEditorSession) {
+      return session.fileOperations == null ? null : session;
+    }
+    return session is EditorSessionFileOperations ? session : null;
+  }
+
   Future<void> _createExplorerItem({required bool isDirectory}) async {
     final session = _session;
     final selectedPath = _selectedExplorerPath;
     final selectedIsDirectory = _selectedExplorerIsDirectory;
 
-    if (session is! EditorSessionFileOperations ||
+    final fileOperations = _fileOperationsFor(session);
+    if (fileOperations == null ||
         selectedPath == null ||
         selectedIsDirectory == null) {
       return;
@@ -856,8 +861,8 @@ class _EditorPageState extends State<EditorPage> {
 
     try {
       final created = isDirectory
-          ? await session.createDirectory(parentPath, name)
-          : await session.createFile(parentPath, name);
+          ? await fileOperations.createDirectory(parentPath, name)
+          : await fileOperations.createFile(parentPath, name);
 
       if (!mounted) return;
 
@@ -880,7 +885,8 @@ class _EditorPageState extends State<EditorPage> {
   final selectedPath = _selectedExplorerPath;
   final selectedIsDirectory = _selectedExplorerIsDirectory;
 
-  if (session is! EditorSessionFileOperations ||
+  final fileOperations = _fileOperationsFor(session);
+  if (fileOperations == null ||
       selectedPath == null ||
       selectedIsDirectory == null) {
     return;
@@ -926,7 +932,7 @@ class _EditorPageState extends State<EditorPage> {
   if (!mounted || newName == null || newName.isEmpty) return;
 
   try {
-    final renamed = await session.rename(selectedPath, newName);
+    final renamed = await fileOperations.rename(selectedPath, newName);
     if (!mounted) return;
 
     setState(() {
@@ -947,7 +953,8 @@ Future<void> _deleteExplorerItem() async {
   final selectedPath = _selectedExplorerPath;
   final selectedIsDirectory = _selectedExplorerIsDirectory;
 
-  if (session is! EditorSessionFileOperations ||
+  final fileOperations = _fileOperationsFor(session);
+  if (fileOperations == null ||
       selectedPath == null ||
       selectedIsDirectory == null) {
     return;
@@ -975,7 +982,7 @@ Future<void> _deleteExplorerItem() async {
   if (!mounted || confirmed != true) return;
 
   try {
-    await session.delete(selectedPath);
+    await fileOperations.delete(selectedPath);
     if (!mounted) return;
 
     setState(() {
@@ -1217,13 +1224,14 @@ void _handleExplorerAction(String action) {
       return;
     }
 
-    if (session is! EditorSessionFileOperations) return;
+    final fileOperations = _fileOperationsFor(session);
+    if (fileOperations == null) return;
 
     if (isMultiMove) {
       if (sourcePaths.isEmpty) return;
 
       try {
-        final result = await session.moveMany(sourcePaths, destinationPath);
+        final result = await fileOperations.moveMany(sourcePaths, destinationPath);
         if (!mounted) return;
 
         setState(() {
@@ -1266,8 +1274,8 @@ void _handleExplorerAction(String action) {
 
     try {
       final result = action == 'copy'
-          ? await session.copy(sourcePath, destinationPath)
-          : await session.move(sourcePath, destinationPath);
+          ? await fileOperations.copy(sourcePath, destinationPath)
+          : await fileOperations.move(sourcePath, destinationPath);
       if (!mounted) return;
 
       setState(() {
@@ -1292,11 +1300,8 @@ void _handleExplorerAction(String action) {
   Widget _buildExplorerPanel() {
     final l10n = AppLocalizations.of(context)!;
     final session = _session;
-    final fileOperations = session is WorkspaceEditorSession
-        ? (session.fileOperations == null ? null : session)
-        : session is EditorSessionFileOperations
-            ? session
-            : null;
+    final EditorSessionFileOperations? fileOperations =
+        _fileOperationsFor(session);
     final isSelectingDestination = _pendingDestinationAction != null;
     final canRunSingleFileAction = fileOperations != null &&
         _selectedExplorerPath != null &&

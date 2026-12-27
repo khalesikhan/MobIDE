@@ -363,7 +363,7 @@ class SafProjectRepository {
     if (gateway is! SafFileManagerGateway) return null;
     return SafFileManagerService(
       rootUri: rootUri,
-      gateway: gateway,
+      gateway: gateway as SafFileManagerGateway,
     );
   }
 
