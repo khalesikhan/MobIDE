@@ -358,6 +358,15 @@ class SafProjectRepository {
     );
   }
 
+  SafFileManagerService? createWorkspaceFileManager(String rootUri) {
+    final gateway = _gateway;
+    if (gateway is! SafFileManagerGateway) return null;
+    return SafFileManagerService(
+      rootUri: rootUri,
+      gateway: gateway,
+    );
+  }
+
   Future<EditorWorkspace?> pickGeneralWorkspace() async {
     final directory = await pickProjectLocation();
     if (directory == null) return null;
@@ -465,7 +474,10 @@ class SafProjectRepository {
     }
   }
 
-  Future<ProjectDeletionResult> deleteProject(String uri) async {
+  Future<ProjectDeletionResult> deleteProject(
+    String uri, {
+    void Function(double progress)? onProgress,
+  }) async {
     final gateway = _gateway;
     if (gateway is! SafFileManagerGateway) {
       throw UnsupportedError('Project folder deletion is not supported.');
@@ -485,6 +497,22 @@ class SafProjectRepository {
       throw StateError('The project folder is unavailable.');
     }
 
+    var totalOperations = 0;
+    var completedOperations = 0;
+
+    Future<void> countRecursively(SafWorkspaceEntry entry) async {
+      totalOperations++;
+      if (entry.isDirectory) {
+        final children = await fileManager.listChildren(entry.uri);
+        for (final child in children) {
+          await countRecursively(child);
+        }
+      }
+    }
+
+    await countRecursively(root);
+    onProgress?.call(0);
+
     Future<void> deleteRecursively(SafWorkspaceEntry entry) async {
       if (entry.isDirectory) {
         final children = await fileManager.listChildren(entry.uri);
@@ -493,6 +521,10 @@ class SafProjectRepository {
         }
       }
       await fileManager.delete(entry.uri);
+      completedOperations++;
+      onProgress?.call(
+        completedOperations / totalOperations,
+      );
     }
 
     // Keep the recent record unless the complete folder deletion succeeds.

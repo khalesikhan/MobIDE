@@ -22,6 +22,41 @@ void main() {
     SafPlatform.instance = originalPlatform;
   });
 
+  test('lists children and preserves directory metadata', () async {
+    platform.listResult = [
+      _document(
+        uri: 'content://root/lib',
+        name: 'lib',
+        length: 0,
+        isDir: true,
+      ),
+      _document(
+        uri: 'content://root/main.dart',
+        name: 'main.dart',
+        length: 12,
+        mimeType: 'text/x-dart',
+      ),
+    ];
+
+    final entries = await gateway.listChildren('content://root');
+
+    expect(platform.listedDirectory, 'content://root');
+    expect(entries.map((entry) => entry.name).toList(), ['lib', 'main.dart']);
+    expect(entries.map((entry) => entry.relativePath).toList(), [
+      'lib',
+      'main.dart',
+    ]);
+    expect(entries.map((entry) => entry.isDirectory).toList(), [true, false]);
+    expect(entries.first.length, 0);
+    expect(entries.first.mimeType, isNull);
+    expect(entries.last.length, 12);
+    expect(entries.last.mimeType, 'text/x-dart');
+    expect(
+      () => entries.add(entries.first),
+      throwsUnsupportedError,
+    );
+  });
+
   test('writes binary bytes and preserves file metadata', () async {
     final bytes = Uint8List.fromList([0, 1, 127, 128, 255]);
 
@@ -285,6 +320,8 @@ SafDocumentFile _document({
 
 class _FakeSafPlatform extends SafPlatform {
   SafDocumentFile? existingChild;
+  List<SafDocumentFile> listResult = [];
+  String? listedDirectory;
 
   SafDocumentFile writeResult = _document(
     uri: 'content://root/template.zip',
@@ -307,6 +344,12 @@ class _FakeSafPlatform extends SafPlatform {
   Completer<void>? streamConsumptionStarted;
   final List<int> writtenBytes = [];
   final List<String> deletedUris = [];
+
+  @override
+  Future<List<SafDocumentFile>> list(String dirUri) async {
+    listedDirectory = dirUri;
+    return listResult;
+  }
 
   @override
   Future<SafDocumentFile?> child(

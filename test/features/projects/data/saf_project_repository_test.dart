@@ -319,6 +319,24 @@ void main() {
     expect(await repository.loadRecentProjects(), isEmpty);
   });
 
+  test('reports deletion progress after each successful operation', () async {
+    await repository.pickAndRememberProject();
+    await gateway.createDirectory('content://mobide/project', 'lib');
+    gateway.createdFiles['content://mobide/project/main.dart'] = 'code';
+    gateway.createdFiles['content://mobide/project/lib/nested.dart'] = 'nested';
+
+    final progress = <double>[];
+    final result = await repository.deleteProject(
+      'content://mobide/project',
+      onProgress: progress.add,
+    );
+
+    expect(result, ProjectDeletionResult.deleted);
+    expect(progress, [0, 0.25, 0.5, 0.75, 1]);
+    expect(gateway.createdFiles, isEmpty);
+    expect(gateway.directories, isEmpty);
+  });
+
   test('reports deleted folder when recent-list storage update fails', () async {
     await repository.pickAndRememberProject();
     gateway.createdFiles['content://mobide/project/main.dart'] = 'code';

@@ -54,6 +54,85 @@ void main() {
       expect(manager.isScratchDirty, isFalse);
     });
 
+    test('marks a saved scratch snapshot clean', () {
+      const edited = EditorDocument(
+        id: 'mobide-scratch',
+        text: 'edited content',
+        revision: 1,
+      );
+      manager.updateScratchDocument(edited);
+      manager.markScratchSaved(edited);
+
+      expect(manager.scratchDocument, edited);
+      expect(manager.isScratchDirty, isFalse);
+    });
+
+    test('preserves edits newer than the saved snapshot as dirty', () {
+      const saved = EditorDocument(
+        id: 'mobide-scratch',
+        text: 'saved content',
+        revision: 1,
+      );
+      const newer = EditorDocument(
+        id: 'mobide-scratch',
+        text: 'newer unsaved edit',
+        revision: 2,
+      );
+      manager.updateScratchDocument(newer);
+      manager.markScratchSaved(saved);
+
+      expect(manager.scratchDocument, newer);
+      expect(manager.isScratchDirty, isTrue);
+    });
+
+    test('discard restores the latest saved scratch content', () {
+      const saved = EditorDocument(
+        id: 'mobide-scratch',
+        text: 'saved content',
+        revision: 1,
+      );
+      const newer = EditorDocument(
+        id: 'mobide-scratch',
+        text: 'new unsaved edit',
+        revision: 2,
+      );
+
+      manager.updateScratchDocument(saved);
+      manager.markScratchSaved(saved);
+      manager.updateScratchDocument(newer);
+      manager.discardScratchChanges();
+
+      expect(manager.scratchDocument.id, saved.id);
+      expect(manager.scratchDocument.text, saved.text);
+      expect(manager.scratchDocument.revision, 3);
+      expect(manager.isScratchDirty, isFalse);
+    });
+
+    test('rejects a saved snapshot with a different ID', () {
+      expect(
+        () => manager.markScratchSaved(
+          const EditorDocument(
+            id: 'another-document',
+            text: 'content',
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+
+    test('rejects a saved snapshot with a newer revision', () {
+      expect(
+        () => manager.markScratchSaved(
+          const EditorDocument(
+            id: 'mobide-scratch',
+            text: 'future content',
+            revision: 1,
+          ),
+        ),
+        throwsArgumentError,
+      );
+    });
+
     test('discard restores initial text and advances revision', () {
       manager.updateScratchDocument(
         const EditorDocument(

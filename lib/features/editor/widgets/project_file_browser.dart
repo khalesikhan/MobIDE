@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 import '../../../l10n/generated/app_localizations.dart';
+import '../application/editor_file_operations.dart';
 import '../utils/project_file_support.dart';
 
 class ProjectFileBrowser extends StatefulWidget {
@@ -11,12 +14,34 @@ class ProjectFileBrowser extends StatefulWidget {
     required this.activePath,
     required this.dirtyPaths,
     required this.onFileSelected,
+    this.loadDirectory,
+    this.refreshToken = 0,
+    this.selectedPath,
+    this.onNodeSelected,
+    this.onNodeLongPress,
+    this.destinationSelection = false,
+    this.destinationPath,
+    this.onDestinationSelected,
+    this.multiSelectionMode = false,
+    this.multiSelectedPaths = const {},
+    this.onMultiSelectionToggle,
   });
 
   final List<WorkspaceFile> files;
   final String? activePath;
   final Set<String> dirtyPaths;
   final ValueChanged<String> onFileSelected;
+  final Future<List<EditorFileEntry>> Function(String path)? loadDirectory;
+  final int refreshToken;
+  final String? selectedPath;
+  final void Function(String path, bool isDirectory)? onNodeSelected;
+  final void Function(String path, bool isDirectory)? onNodeLongPress;
+  final bool destinationSelection;
+  final String? destinationPath;
+  final ValueChanged<String>? onDestinationSelected;
+  final bool multiSelectionMode;
+  final Set<String> multiSelectedPaths;
+  final ValueChanged<String>? onMultiSelectionToggle;
 
   @override
   State<ProjectFileBrowser> createState() => _ProjectFileBrowserState();
@@ -25,27 +50,167 @@ class ProjectFileBrowser extends StatefulWidget {
 class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
   final Set<String> _expandedFolders = {};
   final Set<String> _knownFolderPaths = {};
+  final _TreeNode _root = _TreeNode(name: '', path: '', isDirectory: true);
+
+  int _loadGeneration = 0;
+
+  bool get _usesLazyLoading => widget.loadDirectory != null;
 
   @override
   void initState() {
     super.initState();
-    _syncFolders(_buildTree());
+    if (_usesLazyLoading) {
+      unawaited(_reloadRoot());
+    } else {
+      _syncFolders(_buildLegacyTree());
+    }
   }
 
   @override
   void didUpdateWidget(covariant ProjectFileBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _syncFolders(_buildTree());
+
+    if (widget.loadDirectory != null &&
+        (oldWidget.loadDirectory == null ||
+            oldWidget.refreshToken != widget.refreshToken)) {
+      unawaited(_reloadRoot());
+      return;
+    }
+
+    if (!_usesLazyLoading) {
+      _syncFolders(_buildLegacyTree());
+    }
+  }
+
+  Future<void> _reloadRoot() async {
+    final loader = widget.loadDirectory;
+    if (loader == null) return;
+
+    final generation = ++_loadGeneration;
+    final expandedPathSet = <String>{..._expandedFolders};
+    var selectedPath = widget.selectedPath;
+    while (selectedPath != null && selectedPath.isNotEmpty) {
+      final separator = selectedPath.lastIndexOf('/');
+      if (separator < 0) break;
+      selectedPath = selectedPath.substring(0, separator);
+      if (selectedPath.isNotEmpty) {
+        expandedPathSet.add(selectedPath);
+      }
+    }
+    final expandedPaths = expandedPathSet.toList()
+      ..sort((a, b) => a.length.compareTo(b.length));
+
+    setState(() {
+      _root.children.clear();
+      _root.loading = true;
+      _root.loaded = false;
+      _root.error = null;
+    });
+
+    try {
+      final entries = await loader('');
+      if (!mounted || generation != _loadGeneration) return;
+
+      setState(() {
+        _populateDirectory(_root, entries);
+        _root.loading = false;
+        _root.loaded = true;
+      });
+
+      for (final path in expandedPaths) {
+        if (!mounted || generation != _loadGeneration) return;
+        final node = _findNode(path);
+        if (node != null && node.isDirectory) {
+          await _loadDirectory(node, force: true, generation: generation);
+        }
+      }
+    } catch (error) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        _root.loading = false;
+        _root.error = error.toString();
+      });
+    }
+  }
+
+  Future<void> _loadDirectory(
+    _TreeNode node, {
+    bool force = false,
+    int? generation,
+  }) async {
+    final loader = widget.loadDirectory;
+    if (loader == null || node.loading || (node.loaded && !force)) return;
+
+    final activeGeneration = generation ?? _loadGeneration;
+
+    setState(() {
+      node.loading = true;
+      node.error = null;
+    });
+
+    try {
+      final entries = await loader(node.path);
+      if (!mounted || activeGeneration != _loadGeneration) return;
+
+      setState(() {
+        _populateDirectory(node, entries);
+        node.loading = false;
+        node.loaded = true;
+        node.error = null;
+      });
+    } catch (error) {
+      if (!mounted || activeGeneration != _loadGeneration) return;
+      setState(() {
+        node.loading = false;
+        node.error = error.toString();
+      });
+    }
+  }
+
+  void _populateDirectory(
+    _TreeNode parent,
+    List<EditorFileEntry> entries,
+  ) {
+    parent.children.clear();
+
+    final sortedEntries = [...entries]
+      ..sort((a, b) {
+        if (a.isDirectory != b.isDirectory) {
+          return a.isDirectory ? -1 : 1;
+        }
+        return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+      });
+
+    for (final entry in sortedEntries) {
+      final node = _TreeNode(
+        name: entry.name,
+        path: entry.path,
+        isDirectory: entry.isDirectory,
+      );
+      node.loaded = false;
+      parent.children[entry.name] = node;
+    }
+  }
+
+  _TreeNode? _findNode(String path) {
+    if (path.isEmpty) return _root;
+
+    var current = _root;
+    for (final segment in path.split('/')) {
+      final next = current.children[segment];
+      if (next == null) return null;
+      current = next;
+    }
+    return current;
   }
 
   void _syncFolders(_TreeNode root) {
     final currentFolderPaths = <String>{};
 
     void visit(_TreeNode node) {
-      if (node.children.isEmpty) return;
+      if (!node.isDirectory) return;
 
       currentFolderPaths.add(node.path);
-
       for (final child in node.children.values) {
         visit(child);
       }
@@ -68,9 +233,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
       ..addAll(currentFolderPaths);
   }
 
-  _TreeNode _buildTree() {
-    final root = _TreeNode(name: '', path: '');
-
+  _TreeNode _buildLegacyTree() {
+    final root = _TreeNode(name: '', path: '', isDirectory: true);
     final sortedFiles = [...widget.files]
       ..sort((a, b) => a.path.compareTo(b.path));
 
@@ -88,10 +252,16 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
 
         current = current.children.putIfAbsent(
           segment,
-          () => _TreeNode(name: segment, path: currentPath),
+          () => _TreeNode(
+            name: segment,
+            path: currentPath,
+            isDirectory: index < segments.length - 1,
+          ),
         );
 
-        if (index == segments.length - 1) {
+        if (index < segments.length - 1) {
+          current.isDirectory = true;
+        } else {
           current.file = file;
         }
       }
@@ -106,11 +276,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
     void visit(_TreeNode parent, int depth) {
       final children = parent.children.values.toList()
         ..sort((a, b) {
-          final aIsFolder = a.children.isNotEmpty;
-          final bIsFolder = b.children.isNotEmpty;
-
-          if (aIsFolder != bIsFolder) {
-            return aIsFolder ? -1 : 1;
+          if (a.isDirectory != b.isDirectory) {
+            return a.isDirectory ? -1 : 1;
           }
           return a.name.toLowerCase().compareTo(b.name.toLowerCase());
         });
@@ -118,8 +285,9 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
       for (final node in children) {
         result.add(_ExplorerEntry(node: node, depth: depth));
 
-        if (node.children.isNotEmpty &&
-            _expandedFolders.contains(node.path)) {
+        if (node.isDirectory &&
+            _expandedFolders.contains(node.path) &&
+            (!_usesLazyLoading || node.loaded)) {
           visit(node, depth + 1);
         }
       }
@@ -132,8 +300,9 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
   IconData _iconFor(String path) {
     final fileName = path.split('/').last;
     final dotIndex = fileName.lastIndexOf('.');
-    final extension =
-        dotIndex >= 0 ? fileName.substring(dotIndex + 1).toLowerCase() : '';
+    final extension = dotIndex >= 0
+        ? fileName.substring(dotIndex + 1).toLowerCase()
+        : '';
 
     return switch (extension) {
       'dart' => Icons.flutter_dash_rounded,
@@ -154,31 +323,139 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
     };
   }
 
+  void _toggleFolder(_TreeNode node) {
+    final expanded = _expandedFolders.contains(node.path);
+
+    setState(() {
+      if (expanded) {
+        _expandedFolders.remove(node.path);
+      } else {
+        _expandedFolders.add(node.path);
+      }
+    });
+
+    if (!expanded &&
+        _usesLazyLoading &&
+        (!node.loaded || node.error != null)) {
+      unawaited(_loadDirectory(node, force: node.error != null));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    if (widget.files.isEmpty) {
+
+    if (_usesLazyLoading) {
+      if (_root.loading && !_root.loaded) {
+        return const Center(
+          child: CircularProgressIndicator(strokeWidth: 2),
+        );
+      }
+
+      if (_root.error != null) {
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                _root.error!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFFFF5370),
+                  fontSize: 12,
+                ),
+              ),
+              const SizedBox(height: 8),
+              TextButton(
+                onPressed: _reloadRoot,
+                child: Text(l10n?.fileActionRefresh ?? 'Retry'),
+              ),
+            ],
+          ),
+        );
+      }
+
+      if (_root.children.isEmpty && !widget.destinationSelection) {
+        return Center(
+          child: Text(
+            l10n?.explorerEmptyState ?? 'No files in this project',
+            style: const TextStyle(
+              color: Color(0xFF9BA9B9),
+              fontSize: 12,
+            ),
+          ),
+        );
+      }
+    } else if (widget.files.isEmpty && !widget.destinationSelection) {
       return Center(
         child: Text(
-          (l10n?.explorerEmptyState ?? 'No files in this project'),
-          style: TextStyle(color: Color(0xFF9BA9B9), fontSize: 12),
+          l10n?.explorerEmptyState ?? 'No files in this project',
+          style: const TextStyle(
+            color: Color(0xFF9BA9B9),
+            fontSize: 12,
+          ),
         ),
       );
     }
 
-    final entries = _visibleEntries(_buildTree());
+    final root = _usesLazyLoading ? _root : _buildLegacyTree();
+    final entries = _visibleEntries(root);
 
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: entries.length,
+      itemCount: entries.length + (widget.destinationSelection ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 1),
       itemBuilder: (context, index) {
-        final entry = entries[index];
+        if (widget.destinationSelection && index == 0) {
+          final selectedRoot = widget.destinationPath == '';
+          return Material(
+            color: selectedRoot
+                ? const Color(0xFF29384B)
+                : Colors.transparent,
+            child: ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -2),
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: 12,
+                end: 12,
+              ),
+              leading: const Icon(
+                Icons.folder_open_rounded,
+                size: 18,
+                color: Color(0xFFFFB36B),
+              ),
+              title: Text(
+                l10n?.explorerWorkspaceRoot ?? 'Workspace root',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: selectedRoot
+                      ? Colors.white
+                      : const Color(0xFFD4DCE7),
+                  fontSize: 12,
+                  fontWeight:
+                      selectedRoot ? FontWeight.w600 : FontWeight.normal,
+                ),
+              ),
+              onTap: () => widget.onDestinationSelected?.call(''),
+            ),
+          );
+        }
+
+        final entry = entries[
+            index - (widget.destinationSelection ? 1 : 0)];
         final node = entry.node;
-        final isFolder = node.children.isNotEmpty;
+        final isFolder = node.isDirectory;
         final path = node.path;
-        final editable = !isFolder && ProjectFileSupport.isEditable(path);
-        final selected = editable && path == widget.activePath;
+        final editable =
+            !isFolder && ProjectFileSupport.isEditable(path);
+        final active = editable && path == widget.activePath;
+        final multiSelected = widget.multiSelectedPaths.contains(path);
+        final selected = widget.destinationSelection
+            ? isFolder && path == widget.destinationPath
+            : widget.multiSelectionMode
+                ? multiSelected
+                : path == widget.selectedPath || active;
         final dirty = widget.dirtyPaths.contains(path);
         final expanded = _expandedFolders.contains(path);
 
@@ -202,40 +479,116 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
               size: 18,
               color: isFolder
                   ? const Color(0xFFFFB36B)
-                  : selected
+                  : active
                       ? const Color(0xFFFF7547)
                       : editable
                           ? const Color(0xFF9BA9B9)
                           : const Color(0xFF596579),
             ),
-            title: Text(
-              node.name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected
-                    ? Colors.white
-                    : isFolder || editable
-                        ? const Color(0xFFD4DCE7)
+            title: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    node.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: selected
+                          ? Colors.white
+                          : isFolder || editable
+                              ? const Color(0xFFD4DCE7)
+                              : const Color(0xFF718096),
+                      fontSize: 12,
+                      fontWeight: isFolder || selected
+                          ? FontWeight.w600
+                          : FontWeight.normal,
+                    ),
+                  ),
+                ),
+                if (widget.multiSelectionMode) ...[
+                  const SizedBox(width: 8),
+                  Icon(
+                    multiSelected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    size: 17,
+                    color: multiSelected
+                        ? const Color(0xFFFF7547)
                         : const Color(0xFF718096),
-                fontSize: 12,
-                fontWeight: isFolder || selected
-                    ? FontWeight.w600
-                    : FontWeight.normal,
-              ),
+                  ),
+                ],
+              ],
             ),
+            subtitle: node.error == null
+                ? null
+                : Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          node.error!,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFFF5370),
+                            fontSize: 10,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: node.loading
+                            ? null
+                            : () => _loadDirectory(node, force: true),
+                        style: TextButton.styleFrom(
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          l10n?.fileActionRefresh ?? 'Retry',
+                          style: const TextStyle(fontSize: 10),
+                        ),
+                      ),
+                    ],
+                  ),
             trailing: isFolder
-                ? Icon(
+                ? node.loading
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                        ),
+                      )
+                    : IconButton(
+                  onPressed: () {
+                    if (!widget.destinationSelection &&
+                        !widget.multiSelectionMode) {
+                      widget.onNodeSelected?.call(node.path, true);
+                    }
+                    _toggleFolder(node);
+                  },
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(
                     expanded
                         ? Icons.keyboard_arrow_down_rounded
                         : Icons.keyboard_arrow_right_rounded,
                     size: 18,
                     color: const Color(0xFF9BA9B9),
-                  )
+                  ),
+                )
                 : !editable
                     ? Tooltip(
-                        message: l10n?.explorerUnsupportedFileType ?? 'Unsupported file type',
-                        child: Icon(
+                        message: l10n?.explorerUnsupportedFileType ??
+                            'Unsupported file type',
+                        child: const Icon(
                           Icons.lock_outline_rounded,
                           size: 16,
                           color: Color(0xFF718096),
@@ -243,27 +596,40 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
                       )
                     : dirty
                         ? Tooltip(
-                            message: l10n?.unsavedChangesTitle ?? 'Unsaved changes',
-                            child: Icon(
+                            message: l10n?.unsavedChangesTitle ??
+                                'Unsaved changes',
+                            child: const Icon(
                               Icons.circle,
                               size: 8,
                               color: Color(0xFFFF7547),
                             ),
                           )
                         : null,
-            onTap: isFolder
-                ? () {
-                    setState(() {
-                      if (expanded) {
-                        _expandedFolders.remove(path);
-                      } else {
-                        _expandedFolders.add(path);
-                      }
-                    });
-                  }
-                : editable
-                    ? () => widget.onFileSelected(path)
-                    : null,
+            onTap: () {
+              if (widget.multiSelectionMode) {
+                widget.onMultiSelectionToggle?.call(path);
+                return;
+              }
+              if (widget.destinationSelection) {
+                if (isFolder) {
+                  widget.onDestinationSelected?.call(path);
+                }
+                return;
+              }
+              widget.onNodeSelected?.call(path, isFolder);
+              if (isFolder) {
+                _toggleFolder(node);
+              } else if (editable) {
+                widget.onFileSelected(path);
+              }
+            },
+            onLongPress:
+                widget.destinationSelection || widget.multiSelectionMode
+                    ? null
+                : () {
+                    widget.onNodeSelected?.call(path, isFolder);
+                    widget.onNodeLongPress?.call(path, isFolder);
+                  },
           ),
         );
       },
@@ -272,16 +638,27 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
 }
 
 class _TreeNode {
-  _TreeNode({required this.name, required this.path});
+  _TreeNode({
+    required this.name,
+    required this.path,
+    required this.isDirectory,
+  });
 
   final String name;
   final String path;
+  bool isDirectory;
   final Map<String, _TreeNode> children = {};
   WorkspaceFile? file;
+  bool loaded = false;
+  bool loading = false;
+  String? error;
 }
 
 class _ExplorerEntry {
-  const _ExplorerEntry({required this.node, required this.depth});
+  const _ExplorerEntry({
+    required this.node,
+    required this.depth,
+  });
 
   final _TreeNode node;
   final int depth;

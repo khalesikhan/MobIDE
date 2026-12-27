@@ -78,9 +78,34 @@ void main() {
       expect(result.error, isNull);
       expect(result.projectName, 'My App');
       expect(result.projectUri, '$_rootUri/my_app');
+      expect(result.mediaScanProtectionWarning, isFalse);
+      expect(fileManager.hasPath(result.projectUri!, '.nomedia'), isTrue);
       expect(registered, isTrue);
-      expect(progress, isNotEmpty);
+      expect(progress, contains(0.65));
+      expect(progress, contains(0.85));
       expect(progress.last, 1);
+    });
+
+    test('continues project creation when .nomedia creation fails', () async {
+      final fileManager = _FakeFileManagerGateway()
+        ..failCreateFileBytes = true;
+      final workspace = _FakeWorkspaceGateway(fileManager);
+      final coordinator = _coordinator(
+        fileManager: fileManager,
+        workspace: workspace,
+      );
+
+      final result = await coordinator.install(
+        _metadata(),
+        destinationDirectoryUri: _rootUri,
+      );
+
+      expect(result.isSuccess, isTrue);
+      expect(result.error, isNull);
+      expect(result.mediaScanProtectionWarning, isTrue);
+      expect(result.projectUri, '$_rootUri/my_app');
+      expect(fileManager.hasPath(result.projectUri!, 'lib/main.dart'), isTrue);
+      expect(fileManager.hasPath(result.projectUri!, '.nomedia'), isFalse);
     });
 
     test('rejects invalid metadata before loading the template', () async {
@@ -251,6 +276,7 @@ class _FakeTemplateExtractor implements TemplateExtractor {
     ValidatedTemplateArchive template, {
     required String destinationDirectoryUri,
     required ProjectMetadata metadata,
+    void Function(double progress)? onProgress,
   }) async {
     if (shouldFail) {
       fileManager.addFilePath(destinationDirectoryUri, 'partial.txt');
@@ -260,10 +286,12 @@ class _FakeTemplateExtractor implements TemplateExtractor {
     for (final path in _requiredDirectories) {
       fileManager.addDirectoryPath(destinationDirectoryUri, path);
     }
+    onProgress?.call(0.5);
 
     for (final path in _requiredFiles) {
       fileManager.addFilePath(destinationDirectoryUri, path);
     }
+    onProgress?.call(1);
   }
 }
 
@@ -320,6 +348,7 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
 
   final List<String> createdDirectories = [];
   bool failDelete = false;
+  bool failCreateFileBytes = false;
 
   SafWorkspaceEntry _addEntry(
     String parentUri,
@@ -422,6 +451,21 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
     );
     createdDirectories.add(entry.uri);
     return entry;
+  }
+
+  @override
+  Future<SafWorkspaceEntry> createFileBytes(
+    String parentUri,
+    String name,
+    Uint8List bytes, {
+    String mimeType = 'application/octet-stream',
+  }) async {
+    if (failCreateFileBytes) {
+      throw StateError('Simulated marker creation failure');
+    }
+    final existing = await _childByName(parentUri, name);
+    if (existing != null) return existing;
+    return _addEntry(parentUri, name, isDirectory: false);
   }
 
   Future<SafWorkspaceEntry?> _childByName(

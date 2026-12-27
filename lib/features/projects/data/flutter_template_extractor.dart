@@ -21,6 +21,7 @@ class FlutterTemplateExtractor implements TemplateExtractor {
     ValidatedTemplateArchive template, {
     required String destinationDirectoryUri,
     required ProjectMetadata metadata,
+    void Function(double progress)? onProgress,
   }) async {
     if (!destinationDirectoryUri.startsWith('content://')) {
       throw ArgumentError.value(
@@ -61,6 +62,20 @@ class FlutterTemplateExtractor implements TemplateExtractor {
     final directoryUris = <String, String>{
       '': destinationDirectoryUri,
     };
+    final orderedFiles = files.keys.toList()..sort();
+    final totalOperations = orderedDirectories.length + orderedFiles.length;
+    var completedOperations = 0;
+
+    void reportProgress() {
+      if (totalOperations == 0) {
+        onProgress?.call(1);
+        return;
+      }
+      onProgress?.call(completedOperations / totalOperations);
+    }
+
+    onProgress?.call(0);
+    if (totalOperations == 0) reportProgress();
 
     for (final path in orderedDirectories) {
       final segments = path.split('/');
@@ -75,9 +90,10 @@ class FlutterTemplateExtractor implements TemplateExtractor {
         parentUri,
         [segments.last],
       );
+      completedOperations++;
+      reportProgress();
     }
 
-    final orderedFiles = files.keys.toList()..sort();
 
     for (final path in orderedFiles) {
       final segments = path.split('/');
@@ -94,6 +110,8 @@ class FlutterTemplateExtractor implements TemplateExtractor {
         fileName,
         files[path]!.content,
       );
+      completedOperations++;
+      reportProgress();
     }
   }
 

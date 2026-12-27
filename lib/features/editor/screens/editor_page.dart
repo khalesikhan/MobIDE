@@ -6,6 +6,9 @@ import 'package:mobide_editor_flutter/mobide_editor_flutter.dart';
 import '../../../l10n/generated/app_localizations.dart';
 
 import '../application/editor_session.dart';
+import '../application/workspace_editor_session.dart';
+import '../application/editor_file_operations.dart';
+import '../../projects/application/saf_project_controller.dart';
 import '../application/editor_document_manager.dart';
 import '../utils/project_file_support.dart';
 import '../widgets/project_file_browser.dart';
@@ -16,6 +19,7 @@ class EditorPage extends StatefulWidget {
   const EditorPage({
     super.key,
     this.session,
+    this.workspaceController,
     this.initialPath,
     this.initialDocument,
   }) : assert(
@@ -24,6 +28,7 @@ class EditorPage extends StatefulWidget {
         );
 
   final EditorSession? session;
+  final SafProjectController? workspaceController;
   final String? initialPath;
   final EditorDocument? initialDocument;
 
@@ -37,6 +42,8 @@ class _EditorPageState extends State<EditorPage> {
   static const _textColor = Color(0xFFD4DCE7);
   static const _accentColor = Color(0xFFFF7547);
 
+  EditorSession? _session;
+  bool _ownsSession = false;
   late EditorController _engine;
   late EditorDocumentManager _documentManager;
   late FlutterTextEditorAdapter _adapter;
@@ -65,10 +72,20 @@ class _EditorPageState extends State<EditorPage> {
   String? _activePath;
   List<WorkspaceFile> _projectFiles = const [];
   int _projectFilesRequestId = 0;
+  int _explorerRefreshToken = 0;
+  String? _selectedExplorerPath;
+  bool? _selectedExplorerIsDirectory;
+  bool _multiSelectionMode = false;
+  final Set<String> _multiSelectedExplorerPaths = {};
+  List<String> _pendingMoveSourcePaths = const [];
+  String? _pendingDestinationAction;
+  String? _pendingSaveAsName;
+  String? _destinationPath;
   bool _isSwitchingFile = false;
   bool _isSaving = false;
   bool _allowPop = false;
   bool _isHandlingExit = false;
+  bool _exitAfterSaveAs = false;
 
   @override
   void initState() {
@@ -82,6 +99,7 @@ class _EditorPageState extends State<EditorPage> {
 }''',
     );
 
+    _session = widget.session;
     _documentManager = EditorDocumentManager(
       initialScratchDocument: widget.initialPath == null
           ? (widget.initialDocument ?? welcomeDocument)
@@ -93,7 +111,7 @@ class _EditorPageState extends State<EditorPage> {
     );
 
     _activePath = widget.initialPath;
-    final session = widget.session;
+    final session = _session;
     if (session != null) {
       unawaited(_refreshProjectFiles());
       if (session is EditorSessionPathChanges) {
@@ -115,7 +133,7 @@ class _EditorPageState extends State<EditorPage> {
         return;
       }
 
-      final session = widget.session;
+      final session = _session;
       if (session != null) {
         session.updateDocument(activePath, document);
       }
@@ -143,37 +161,55 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> _handleSessionPathChanges(
     Map<String, String> mappings,
   ) async {
+    final session = _session;
+    if (!mounted || session == null || mappings.isEmpty) return;
+
+    final changedMappings = Map<String, String>.fromEntries(
+      mappings.entries.where((entry) => entry.key != entry.value),
+    );
+    if (changedMappings.isEmpty) return;
+
     final activePath = _activePath;
-    final session = widget.session;
-    if (!mounted || activePath == null || session == null) return;
+    final newActivePath = activePath == null
+        ? null
+        : _mapWorkspacePath(activePath, changedMappings);
+    final activePathChanged =
+        newActivePath != null && newActivePath != activePath;
 
-    final newPath = mappings[activePath];
-    if (newPath == null || newPath == activePath) return;
+    final selectedPath = _selectedExplorerPath;
+    final newSelectedPath = selectedPath == null
+        ? null
+        : _mapWorkspacePath(selectedPath, changedMappings);
 
-    _activePath = newPath;
+    if (newSelectedPath != null && newSelectedPath != selectedPath) {
+      _selectedExplorerPath = newSelectedPath;
+    }
 
-    await _cleanupSafely(() async {
-      await _diagnosticsSubscription?.cancel();
-    });
-    _diagnosticsSubscription = null;
+    if (activePathChanged && newActivePath != null) {
+      final mappedActivePath = newActivePath;
+      _activePath = mappedActivePath;
 
-    await _cleanupSafely(() async {
-      await _diagnosticsController?.dispose();
-    });
-    _diagnosticsController = null;
+      await _cleanupSafely(() async {
+        await _diagnosticsSubscription?.cancel();
+      });
+      _diagnosticsSubscription = null;
 
-    _diagnostics = const [];
-    _adapter.updateDiagnostics(const []);
+      await _cleanupSafely(() async {
+        await _diagnosticsController?.dispose();
+      });
+      _diagnosticsController = null;
 
-    if (newPath.toLowerCase().endsWith('.dart')) {
-      final diagnosticsController = SyntaxDiagnosticsController(
-        textController: _textController,
-        path: newPath,
-      );
-      _diagnosticsController = diagnosticsController;
+      _diagnostics = const [];
+      _adapter.updateDiagnostics(const []);
 
-      _diagnosticsSubscription = diagnosticsController.diagnostics.listen(
-        (diagnostics) {
+      if (mappedActivePath.toLowerCase().endsWith('.dart')) {
+        final diagnosticsController = SyntaxDiagnosticsController(
+          textController: _textController,
+          path: mappedActivePath,
+        );
+        _diagnosticsController = diagnosticsController;
+        _diagnosticsSubscription =
+            diagnosticsController.diagnostics.listen((diagnostics) {
           if (!mounted ||
               !identical(_diagnosticsController, diagnosticsController)) {
             return;
@@ -184,14 +220,37 @@ class _EditorPageState extends State<EditorPage> {
             _diagnostics =
                 List<EditorDiagnostic>.unmodifiable(diagnostics);
           });
-        },
-      );
+        });
+      }
     }
 
     if (mounted) {
       setState(() {});
       await _refreshProjectFiles();
     }
+  }
+
+  String _mapWorkspacePath(
+    String path,
+    Map<String, String> mappings,
+  ) {
+    String? matchedPath;
+    String? mappedPath;
+
+    for (final entry in mappings.entries) {
+      final oldPath = entry.key;
+      if (path != oldPath && !path.startsWith('$oldPath/')) {
+        continue;
+      }
+
+      if (matchedPath == null || oldPath.length > matchedPath.length) {
+        matchedPath = oldPath;
+        mappedPath = entry.value;
+      }
+    }
+
+    if (matchedPath == null || mappedPath == null) return path;
+    return '$mappedPath${path.substring(matchedPath.length)}';
   }
 
   Future<void> _cleanupSafely(
@@ -232,17 +291,85 @@ class _EditorPageState extends State<EditorPage> {
     _replaceController.dispose();
     _editorFocusNode.dispose();
 
+    if (_ownsSession) {
+      _session?.close(discardChanges: true);
+      _ownsSession = false;
+    }
     unawaited(_releaseEditor());
 
     super.dispose();
   }
 
 
+  Future<void> _openFolder() async {
+    final controller = widget.workspaceController;
+    if (controller == null || _isSwitchingFile || _isSaving) return;
+
+    WorkspaceEditorSession? pickedSession;
+    try {
+      pickedSession = await controller.pickGeneralWorkspace();
+
+      if (!mounted) {
+        pickedSession?.close(discardChanges: true);
+        return;
+      }
+
+      if (pickedSession == null) {
+        final message = controller.errorMessage;
+        if (message != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(message)),
+          );
+        }
+        return;
+      }
+
+      // Do not replace an existing project session from this general-editor action.
+      if (_session != null) {
+        pickedSession.close(discardChanges: true);
+        return;
+      }
+
+      final attachedSession = pickedSession;
+
+      setState(() {
+        _session = attachedSession;
+        _ownsSession = true;
+        _projectFiles = const [];
+        _showExplorerPanel = true;
+      });
+
+      if (attachedSession is EditorSessionPathChanges) {
+        _pathChangesSubscription = attachedSession.pathChanges.listen(
+          (mappings) => unawaited(_handleSessionPathChanges(mappings)),
+        );
+      }
+
+      await _refreshProjectFiles();
+    } catch (error) {
+      pickedSession?.close(discardChanges: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not open folder: $error')),
+      );
+    }
+  }
+
   Future<void> _refreshProjectFiles() async {
-    final session = widget.session;
+    final session = _session;
     if (session == null) return;
 
     final requestId = ++_projectFilesRequestId;
+
+    final hasFileOperations = session is WorkspaceEditorSession
+        ? session.fileOperations != null
+        : session is EditorSessionFileOperations;
+
+    if (hasFileOperations) {
+      if (!mounted) return;
+      setState(() => _explorerRefreshToken++);
+      return;
+    }
 
     try {
       final files = await session.listFiles();
@@ -259,7 +386,7 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Set<String> get _dirtyPaths {
-    final session = widget.session;
+    final session = _session;
     if (session == null) return const {};
 
     return session.openDocuments.documentsByPath.keys
@@ -271,8 +398,28 @@ class _EditorPageState extends State<EditorPage> {
       _documentManager.isScratchDirty || _dirtyPaths.isNotEmpty;
 
 
+  void _startSaveAs() {
+    final session = _session;
+    if (!mounted ||
+        _isSaving ||
+        session is! WorkspaceEditorSession ||
+        session.fileOperations == null) {
+      return;
+    }
+
+    setState(() {
+      _pendingDestinationAction = 'saveAs';
+      _pendingSaveAsName = null;
+      _pendingMoveSourcePaths = const [];
+      _destinationPath = null;
+      _multiSelectionMode = false;
+      _multiSelectedExplorerPaths.clear();
+      _showExplorerPanel = true;
+    });
+  }
+
   Future<void> _saveCurrentFile() async {
-    final session = widget.session;
+    final session = _session;
     final path = _activePath;
     if (session == null || path == null || _isSaving) return;
 
@@ -310,7 +457,7 @@ class _EditorPageState extends State<EditorPage> {
       return;
     }
 
-    final session = widget.session;
+    final session = _session;
     if (session == null ||
         path == _activePath ||
         _isSwitchingFile) {
@@ -457,7 +604,7 @@ class _EditorPageState extends State<EditorPage> {
     if (_allowPop || _isHandlingExit || !mounted) return;
 
     _isHandlingExit = true;
-    final session = widget.session;
+    final session = _session;
 
     try {
       if (!_hasUnsavedChanges) {
@@ -496,9 +643,23 @@ class _EditorPageState extends State<EditorPage> {
 
       if (choice == 'save') {
         if (_documentManager.isScratchDirty) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(l10n.scratchSaveAsRequired)),
-          );
+          if (_session == null) {
+            _exitAfterSaveAs = true;
+            await _openFolder();
+            if (!mounted) return;
+          }
+
+          final workspaceSession = _session;
+          if (workspaceSession is WorkspaceEditorSession &&
+              workspaceSession.fileOperations != null) {
+            _exitAfterSaveAs = true;
+            _startSaveAs();
+          } else {
+            _exitAfterSaveAs = false;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n.scratchSaveAsRequired)),
+            );
+          }
           return;
         }
 
@@ -534,7 +695,7 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Future<void> _showProjectFiles() async {
-    if (widget.session == null) return;
+    if (_session == null) return;
 
     if (_showExplorerPanel) {
       setState(() => _showExplorerPanel = false);
@@ -546,8 +707,606 @@ class _EditorPageState extends State<EditorPage> {
     setState(() => _showExplorerPanel = true);
   }
 
+  void _toggleExplorerMultiSelectionMode() {
+    if (!mounted) return;
+    setState(() {
+      _multiSelectionMode = !_multiSelectionMode;
+      _multiSelectedExplorerPaths.clear();
+    });
+  }
+
+  void _toggleExplorerMultiSelection(String path) {
+    if (!mounted || !_multiSelectionMode) return;
+    setState(() {
+      if (!_multiSelectedExplorerPaths.add(path)) {
+        _multiSelectedExplorerPaths.remove(path);
+      }
+    });
+  }
+
+  void _selectExplorerNode(String path, bool isDirectory) {
+    if (!mounted ||
+        (_selectedExplorerPath == path &&
+            _selectedExplorerIsDirectory == isDirectory)) {
+      return;
+    }
+
+    setState(() {
+      _selectedExplorerPath = path;
+      _selectedExplorerIsDirectory = isDirectory;
+    });
+  }
+
+  Future<void> _showExplorerNodeMenu(
+    String path,
+    bool isDirectory,
+  ) async {
+    _selectExplorerNode(path, isDirectory);
+    if (!mounted) return;
+
+    final l10n = AppLocalizations.of(context)!;
+    final action = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          path,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.note_add_outlined),
+              title: Text(l10n.fileActionNewFile),
+              onTap: () => Navigator.pop(dialogContext, 'newFile'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.create_new_folder_outlined),
+              title: Text(l10n.fileActionNewFolder),
+              onTap: () => Navigator.pop(dialogContext, 'newFolder'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_rename_outline),
+              title: Text(l10n.fileActionRename),
+              onTap: () => Navigator.pop(dialogContext, 'rename'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.copy_outlined),
+              title: Text(l10n.fileActionCopy),
+              onTap: () => Navigator.pop(dialogContext, 'copy'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outlined),
+              title: Text(l10n.fileActionMove),
+              onTap: () => Navigator.pop(dialogContext, 'move'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.delete_outline_rounded),
+              title: Text(l10n.fileActionDelete),
+              onTap: () => Navigator.pop(dialogContext, 'delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted || action == null) return;
+    _handleExplorerAction(action);
+  }
+
+  Future<void> _createExplorerItem({required bool isDirectory}) async {
+    final session = _session;
+    final selectedPath = _selectedExplorerPath;
+    final selectedIsDirectory = _selectedExplorerIsDirectory;
+
+    if (session is! EditorSessionFileOperations ||
+        selectedPath == null ||
+        selectedIsDirectory == null) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context)!;
+    final nameController = TextEditingController();
+    String? name;
+
+    try {
+      name = await showDialog<String>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(
+            isDirectory ? l10n.fileActionNewFolder : l10n.fileActionNewFile,
+          ),
+          content: TextField(
+            controller: nameController,
+            autofocus: true,
+            decoration: InputDecoration(
+              hintText: l10n.fileActionNameHint,
+            ),
+            onSubmitted: (value) {
+              Navigator.pop(dialogContext, value.trim());
+            },
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(dialogContext, nameController.text.trim());
+              },
+              child: Text(l10n.fileActionCreate),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      nameController.dispose();
+    }
+
+    if (!mounted || name == null || name.isEmpty) return;
+
+    final parentPath = selectedIsDirectory
+        ? selectedPath
+        : selectedPath.contains('/')
+            ? selectedPath.substring(0, selectedPath.lastIndexOf('/'))
+            : '';
+
+    try {
+      final created = isDirectory
+          ? await session.createDirectory(parentPath, name)
+          : await session.createFile(parentPath, name);
+
+      if (!mounted) return;
+
+      setState(() {
+        _selectedExplorerPath = created.path;
+        _selectedExplorerIsDirectory = isDirectory;
+      });
+
+      await _refreshProjectFiles();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+    }
+  }
+
+  Future<void> _renameExplorerItem() async {
+  final session = _session;
+  final selectedPath = _selectedExplorerPath;
+  final selectedIsDirectory = _selectedExplorerIsDirectory;
+
+  if (session is! EditorSessionFileOperations ||
+      selectedPath == null ||
+      selectedIsDirectory == null) {
+    return;
+  }
+
+  final l10n = AppLocalizations.of(context)!;
+  final controller = TextEditingController(
+    text: selectedPath.split('/').last,
+  );
+  String? newName;
+
+  try {
+    newName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n.fileActionRename),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          decoration: InputDecoration(
+            hintText: l10n.fileActionNameHint,
+          ),
+          onSubmitted: (value) =>
+              Navigator.pop(dialogContext, value.trim()),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text(l10n.cancel),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
+            child: Text(l10n.fileActionRename),
+          ),
+        ],
+      ),
+    );
+  } finally {
+    controller.dispose();
+  }
+
+  if (!mounted || newName == null || newName.isEmpty) return;
+
+  try {
+    final renamed = await session.rename(selectedPath, newName);
+    if (!mounted) return;
+
+    setState(() {
+      _selectedExplorerPath = renamed.path;
+      _selectedExplorerIsDirectory = selectedIsDirectory;
+    });
+    await _refreshProjectFiles();
+  } catch (error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(error.toString())),
+    );
+  }
+}
+
+Future<void> _deleteExplorerItem() async {
+  final session = _session;
+  final selectedPath = _selectedExplorerPath;
+  final selectedIsDirectory = _selectedExplorerIsDirectory;
+
+  if (session is! EditorSessionFileOperations ||
+      selectedPath == null ||
+      selectedIsDirectory == null) {
+    return;
+  }
+
+  final l10n = AppLocalizations.of(context)!;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(l10n.explorerDeleteConfirmTitle),
+      content: Text(l10n.explorerDeleteConfirmMessage),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          child: Text(l10n.cancel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          child: Text(l10n.fileActionDelete),
+        ),
+      ],
+    ),
+  );
+
+  if (!mounted || confirmed != true) return;
+
+  try {
+    await session.delete(selectedPath);
+    if (!mounted) return;
+
+    setState(() {
+      _selectedExplorerPath = null;
+      _selectedExplorerIsDirectory = null;
+    });
+
+    await _refreshProjectFiles();
+  } catch (error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(error.toString())),
+      );
+  }
+}
+
+void _handleExplorerAction(String action) {
+    const supportedActions = {
+      'newFile',
+      'newFolder',
+      'rename',
+      'copy',
+      'move',
+      'delete',
+    };
+
+    if (!supportedActions.contains(action)) return;
+
+    if (action == 'newFile' || action == 'newFolder') {
+      _createExplorerItem(isDirectory: action == 'newFolder');
+      return;
+    }
+
+    if (action == 'rename') {
+      _renameExplorerItem();
+      return;
+    }
+
+    if (action == 'copy') {
+      final sourcePath = _selectedExplorerPath;
+      if (sourcePath == null || _multiSelectionMode) return;
+
+      setState(() {
+        _pendingDestinationAction = action;
+        _pendingMoveSourcePaths = const [];
+        _destinationPath = null;
+      });
+      return;
+    }
+
+    if (action == 'move') {
+      final sourcePaths = _multiSelectionMode
+          ? _multiSelectedExplorerPaths.toList(growable: false)
+          : _selectedExplorerPath == null
+              ? const <String>[]
+              : [_selectedExplorerPath!];
+
+      if (sourcePaths.isEmpty) return;
+
+      setState(() {
+        _pendingDestinationAction = action;
+        _pendingMoveSourcePaths = sourcePaths;
+        _destinationPath = null;
+      });
+      return;
+    }
+
+    if (action == 'delete') {
+      _deleteExplorerItem();
+      return;
+    }
+  }
+
+  void _selectExplorerDestination(String path) {
+    final action = _pendingDestinationAction;
+    final sourcePath = _selectedExplorerPath;
+    final sourcePaths = _pendingMoveSourcePaths.isNotEmpty
+        ? _pendingMoveSourcePaths
+        : sourcePath == null
+            ? const <String>[]
+            : [sourcePath];
+    if (!mounted || action == null) return;
+    if (action != 'saveAs' && sourcePaths.isEmpty) return;
+    final isInsideSource = action != 'saveAs' && sourcePaths.any(
+      (source) =>
+          source.isNotEmpty &&
+          (path == source || path.startsWith('$source/')),
+    );
+
+    if (isInsideSource) {
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.explorerInvalidDestination)),
+        );
+      return;
+    }
+
+    setState(() => _destinationPath = path);
+  }
+
+  void _cancelExplorerDestination() {
+    if (!mounted) return;
+    setState(() {
+      _pendingDestinationAction = null;
+      _pendingSaveAsName = null;
+      _exitAfterSaveAs = false;
+      _pendingMoveSourcePaths = const [];
+      _destinationPath = null;
+      _multiSelectionMode = false;
+      _multiSelectedExplorerPaths.clear();
+    });
+  }
+
+  Future<void> _confirmExplorerDestination() async {
+    final action = _pendingDestinationAction;
+    final sourcePath = _selectedExplorerPath;
+    final sourceIsDirectory = _selectedExplorerIsDirectory;
+    final sourcePaths = _pendingMoveSourcePaths;
+    final isMultiMove = action == 'move' && _multiSelectionMode;
+    final destinationPath = _destinationPath;
+    final session = _session;
+
+    if (action == null || destinationPath == null) return;
+
+    if (action == 'saveAs') {
+      final workspaceSession = session;
+      if (workspaceSession is! WorkspaceEditorSession ||
+          workspaceSession.fileOperations == null ||
+          _isSaving) {
+        return;
+      }
+
+      final l10n = AppLocalizations.of(context)!;
+      final nameController = TextEditingController();
+      String? name;
+
+      try {
+        name = await showDialog<String>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            title: Text(l10n.scratchSaveAsTitle),
+            content: TextField(
+              controller: nameController,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: l10n.fileActionNameHint,
+              ),
+              onSubmitted: (value) {
+                Navigator.pop(dialogContext, value.trim());
+              },
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: Text(l10n.cancel),
+              ),
+              FilledButton(
+                onPressed: () {
+                  Navigator.pop(
+                    dialogContext,
+                    nameController.text.trim(),
+                  );
+                },
+                child: Text(l10n.fileActionCreate),
+              ),
+            ],
+          ),
+        );
+      } finally {
+        nameController.dispose();
+      }
+
+      if (!mounted) return;
+      if (name == null || name.trim().isEmpty) {
+        _cancelExplorerDestination();
+        return;
+      }
+
+      _pendingSaveAsName = name.trim();
+      final savedSnapshot = _engine.document;
+
+      var shouldExitAfterSave = false;
+      setState(() => _isSaving = true);
+      try {
+        final created = await workspaceSession.createFileFromDocument(
+          destinationPath,
+          _pendingSaveAsName!,
+          savedSnapshot,
+        );
+        if (!mounted) return;
+
+        final latestDocument = _engine.document;
+        if (latestDocument.revision != savedSnapshot.revision ||
+            latestDocument.text != savedSnapshot.text) {
+          workspaceSession.updateDocument(created.path, latestDocument);
+        }
+
+        // Edits made during the write now belong to the workspace file.
+        _documentManager.markScratchSaved(latestDocument);
+
+        shouldExitAfterSave = _exitAfterSaveAs;
+        setState(() {
+          _pendingDestinationAction = null;
+          _pendingSaveAsName = null;
+          _pendingMoveSourcePaths = const [];
+          _destinationPath = null;
+          _activePath = created.path;
+          _selectedExplorerPath = created.path;
+          _selectedExplorerIsDirectory = false;
+        });
+
+        await _refreshProjectFiles();
+      } catch (error) {
+        _exitAfterSaveAs = false;
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+      } finally {
+        if (mounted) setState(() => _isSaving = false);
+      }
+
+      if (mounted && shouldExitAfterSave) {
+        _exitAfterSaveAs = false;
+        unawaited(_handleExit());
+      }
+      return;
+    }
+
+    if (action != 'copy' && action != 'move') {
+      _cancelExplorerDestination();
+      _showFileActionComingSoon();
+      return;
+    }
+
+    if (session is! EditorSessionFileOperations) return;
+
+    if (isMultiMove) {
+      if (sourcePaths.isEmpty) return;
+
+      try {
+        final result = await session.moveMany(sourcePaths, destinationPath);
+        if (!mounted) return;
+
+        setState(() {
+          _pendingDestinationAction = null;
+          _pendingMoveSourcePaths = const [];
+          _destinationPath = null;
+          _multiSelectionMode = false;
+          _multiSelectedExplorerPaths.clear();
+
+          if (result.movedEntries.isNotEmpty) {
+            final lastMoved = result.movedEntries.last;
+            _selectedExplorerPath = lastMoved.path;
+            _selectedExplorerIsDirectory = lastMoved.isDirectory;
+          } else {
+            _selectedExplorerPath = null;
+            _selectedExplorerIsDirectory = null;
+          }
+        });
+
+        await _refreshProjectFiles();
+        if (!mounted || result.error == null) return;
+
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(result.error.toString())),
+          );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+      }
+      return;
+    }
+
+    if (sourcePath == null || sourceIsDirectory == null) return;
+
+    try {
+      final result = action == 'copy'
+          ? await session.copy(sourcePath, destinationPath)
+          : await session.move(sourcePath, destinationPath);
+      if (!mounted) return;
+
+      setState(() {
+        _pendingDestinationAction = null;
+        _pendingMoveSourcePaths = const [];
+        _destinationPath = null;
+        _selectedExplorerPath = result.path;
+        _selectedExplorerIsDirectory = sourceIsDirectory;
+      });
+
+      await _refreshProjectFiles();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+    }
+  }
+
   Widget _buildExplorerPanel() {
     final l10n = AppLocalizations.of(context)!;
+    final session = _session;
+    final fileOperations = session is WorkspaceEditorSession
+        ? (session.fileOperations == null ? null : session)
+        : session is EditorSessionFileOperations
+            ? session
+            : null;
+    final isSelectingDestination = _pendingDestinationAction != null;
+    final canRunSingleFileAction = fileOperations != null &&
+        _selectedExplorerPath != null &&
+        !_multiSelectionMode &&
+        !isSelectingDestination;
+    final canRunMoveAction = fileOperations != null &&
+        !isSelectingDestination &&
+        (_multiSelectionMode
+            ? _multiSelectedExplorerPaths.isNotEmpty
+            : _selectedExplorerPath != null);
 
     return Column(
       children: [
@@ -575,7 +1334,23 @@ class _EditorPageState extends State<EditorPage> {
                 visualDensity: VisualDensity.compact,
                 onPressed: _refreshProjectFiles,
                 icon: const Icon(Icons.refresh_rounded, size: 19),
+            ),
+            IconButton(
+              tooltip: _multiSelectionMode
+                  ? l10n.explorerExitMultiSelection
+                  : l10n.explorerEnterMultiSelection,
+              visualDensity: VisualDensity.compact,
+              onPressed: fileOperations == null || isSelectingDestination
+                  ? null
+                  : _toggleExplorerMultiSelectionMode,
+              icon: Icon(
+                _multiSelectionMode
+                    ? Icons.close_rounded
+                    : Icons.checklist_rounded,
+                size: 19,
+                color: _multiSelectionMode ? _accentColor : null,
               ),
+            ),
             ],
           ),
         ),
@@ -589,32 +1364,44 @@ class _EditorPageState extends State<EditorPage> {
               children: [
                 IconButton(
                   tooltip: l10n.fileActionNewFile,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunSingleFileAction
+                    ? () => _handleExplorerAction('newFile')
+                    : null,
                   icon: const Icon(Icons.note_add_outlined, color: _accentColor),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionNewFolder,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunSingleFileAction
+                    ? () => _handleExplorerAction('newFolder')
+                    : null,
                   icon: const Icon(Icons.create_new_folder_outlined, color: _accentColor),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionRename,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunSingleFileAction
+                    ? () => _handleExplorerAction('rename')
+                    : null,
                   icon: const Icon(Icons.drive_file_rename_outline),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionCopy,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunSingleFileAction
+                    ? () => _handleExplorerAction('copy')
+                    : null,
                   icon: const Icon(Icons.copy_outlined),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionMove,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunMoveAction
+                    ? () => _handleExplorerAction('move')
+                    : null,
                   icon: const Icon(Icons.drive_file_move_outlined),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionDelete,
-                  onPressed: _showFileActionComingSoon,
+                  onPressed: canRunSingleFileAction
+                    ? () => _handleExplorerAction('delete')
+                    : null,
                   icon: const Icon(Icons.delete_outline_rounded, color: _accentColor),
                 ),
               ],
@@ -622,12 +1409,59 @@ class _EditorPageState extends State<EditorPage> {
           ),
         ),
         const Divider(height: 1, color: Color(0xFF34465A)),
+        if (isSelectingDestination)
+          Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 12, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  l10n.explorerSelectDestination,
+                  style: const TextStyle(
+                    color: _textColor,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: _cancelExplorerDestination,
+                      child: Text(l10n.cancel),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _destinationPath == null
+                          ? null
+                          : _confirmExplorerDestination,
+                      child: Text(l10n.explorerUseDestination),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
         Expanded(
           child: ProjectFileBrowser(
             files: _projectFiles,
             activePath: _activePath,
             dirtyPaths: _dirtyPaths,
             onFileSelected: (path) => _selectProjectFile(path),
+            selectedPath: _selectedExplorerPath,
+            multiSelectionMode: _multiSelectionMode && !isSelectingDestination,
+            multiSelectedPaths: _multiSelectedExplorerPaths,
+            onMultiSelectionToggle: _toggleExplorerMultiSelection,
+            onNodeSelected: _selectExplorerNode,
+            onNodeLongPress: _showExplorerNodeMenu,
+            destinationSelection: isSelectingDestination,
+            destinationPath: _destinationPath,
+            onDestinationSelected: _selectExplorerDestination,
+            loadDirectory: fileOperations == null
+                ? null
+                : (path) => fileOperations.listDirectory(path),
+            refreshToken: _explorerRefreshToken,
           ),
         ),
       ],
@@ -951,13 +1785,27 @@ class _EditorPageState extends State<EditorPage> {
                 ],
               ),
         actions: [
-          if (widget.session != null)
+          if (widget.workspaceController != null)
+            IconButton(
+              tooltip: 'Open Folder',
+              onPressed: _isSwitchingFile || _isSaving ? null : _openFolder,
+              icon: const Icon(Icons.create_new_folder_outlined),
+            ),
+          if (_session != null)
             IconButton(
               tooltip: 'Project files',
               onPressed: _isSwitchingFile ? null : _showProjectFiles,
               icon: const Icon(Icons.folder_open_rounded),
             ),
-          if (widget.session != null)
+          if (_session is WorkspaceEditorSession &&
+              (_session as WorkspaceEditorSession).fileOperations != null &&
+              _activePath == null)
+            IconButton(
+              tooltip: AppLocalizations.of(context)!.scratchSaveAsTooltip,
+              onPressed: _isSaving || _isSwitchingFile ? null : _startSaveAs,
+              icon: const Icon(Icons.save_as_outlined),
+            ),
+          if (_session != null)
             IconButton(
               tooltip: 'Save file',
               onPressed: _isSaving || _activePath == null

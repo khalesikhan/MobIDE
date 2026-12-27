@@ -113,6 +113,20 @@ void main() {
   });
 
 
+  test('rename publishes path changes when no documents are open', () async {
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final renamed = await session.rename('README.md', 'NOTES.md');
+
+    await subscription.cancel();
+    expect(renamed.relativePath, 'NOTES.md');
+    expect(session.openDocuments.isEmpty, isTrue);
+    expect(changes, [
+      {'README.md': 'NOTES.md'},
+    ]);
+  });
+
   test('rename preserves the identity and state of an open document', () async {
     final original = await session.openFile('lib/main.dart');
     final changed = EditorDocument(
@@ -208,6 +222,49 @@ void main() {
     expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
     expect(changes, [
       {'lib/main.dart': 'assets/lib/main.dart'},
+    ]);
+  });
+
+  test('moveMany preserves open documents and publishes successful path mappings', () async {
+    final original = await session.openFile('lib/main.dart');
+    final changed = EditorDocument(
+      id: original.id,
+      text: 'void main() { /* batch moved */ }',
+      revision: original.revision + 1,
+    );
+    session.updateDocument('lib/main.dart', changed);
+
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final result = await session.moveMany(
+      ['README.md', 'lib/main.dart'],
+      'assets',
+    );
+
+    await subscription.cancel();
+
+    expect(result.error, isNull);
+    expect(
+      result.movedEntries.map((entry) => entry.relativePath).toList(),
+      ['assets/README.md', 'assets/main.dart'],
+    );
+    expect(fileSystem.files.containsKey('assets/README.md'), isTrue);
+    expect(fileSystem.files.containsKey('assets/main.dart'), isTrue);
+    expect(fileSystem.files.containsKey('README.md'), isFalse);
+    expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
+    expect(
+      identical(session.openDocuments.get('assets/main.dart'), changed),
+      isTrue,
+    );
+    expect(session.openDocuments.get('assets/main.dart')!.id, original.id);
+    expect(session.isDirty('assets/main.dart'), isTrue);
+    expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+    expect(changes, [
+      {
+        'README.md': 'assets/README.md',
+        'lib/main.dart': 'assets/main.dart',
+      },
     ]);
   });
 

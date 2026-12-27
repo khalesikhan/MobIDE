@@ -69,7 +69,7 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
       },
     );
 
-    _applyOpenPathMappings(
+    _applyPathMappings(
       validatedMappings ??
           {
             WorkspaceFile(path: path).path: renamed.relativePath,
@@ -96,7 +96,7 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
       },
     );
 
-    _applyOpenPathMappings(
+    _applyPathMappings(
       validatedMappings ??
           {
             WorkspaceFile(path: sourcePath).path: moved.relativePath,
@@ -120,7 +120,7 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
     );
 
     // Apply successful mappings even when a later batch item fails.
-    _applyOpenPathMappings(result.pathMappings);
+    _applyPathMappings(result.pathMappings);
 
     return result;
   }
@@ -164,23 +164,24 @@ class SafProjectSession implements EditorSession, EditorSessionPathChanges {
     }
   }
 
-  void _applyOpenPathMappings(
+  void _applyPathMappings(
     Map<String, String> pathMappings,
   ) {
     if (documentSession.isClosed) return;
 
-    final openMappings = _openDocumentMappings(pathMappings);
-    if (openMappings.isEmpty) return;
-
     final changedMappings = Map<String, String>.fromEntries(
-      openMappings.entries.where(
+      pathMappings.entries.where(
         (entry) => entry.key != entry.value,
       ),
     );
-
     if (changedMappings.isEmpty) return;
 
-    openDocuments.movePaths(changedMappings);
+    final openMappings = _openDocumentMappings(changedMappings);
+    if (openMappings.isNotEmpty) {
+      openDocuments.movePaths(openMappings);
+    }
+
+    // Publish all filesystem changes, including closed files and directories.
     _pathChanges.add(Map.unmodifiable(changedMappings));
   }
 

@@ -8,7 +8,7 @@ class EditorDocumentManager {
         _initialScratchText = initialScratchDocument.text;
 
   EditorDocument _scratchDocument;
-  final String _initialScratchText;
+  String _initialScratchText;
 
   /// The latest in-memory version of the scratch document.
   EditorDocument get scratchDocument => _scratchDocument;
@@ -35,6 +35,20 @@ class EditorDocumentManager {
     }
 
     _scratchDocument = document;
+  }
+
+  /// Marks a saved snapshot as the baseline without losing newer edits.
+  void markScratchSaved(EditorDocument savedDocument) {
+    if (savedDocument.id != _scratchDocument.id) {
+      throw ArgumentError.value(savedDocument.id, 'savedDocument.id');
+    }
+    if (savedDocument.revision > _scratchDocument.revision) {
+      throw ArgumentError.value(
+        savedDocument.revision,
+        'savedDocument.revision',
+      );
+    }
+    _initialScratchText = savedDocument.text;
   }
 
   /// Restores the original scratch content and advances its revision.

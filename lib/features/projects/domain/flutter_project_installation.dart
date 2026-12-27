@@ -35,6 +35,7 @@ class ProjectInstallResult {
   const ProjectInstallResult.success({
     required this.projectName,
     required this.projectUri,
+      this.mediaScanProtectionWarning = false,
   }) : error = null,
        recoveryError = null;
 
@@ -42,7 +43,8 @@ class ProjectInstallResult {
     this.error, {
     this.recoveryError,
   })  : projectName = null,
-        projectUri = null;
+        projectUri = null,
+          mediaScanProtectionWarning = false;
 
   final String? projectName;
   final String? projectUri;
@@ -50,6 +52,9 @@ class ProjectInstallResult {
 
   /// Non-null when cleanup also failed after an installation error.
   final Object? recoveryError;
+
+  /// True when .nomedia could not be applied to the new project.
+  final bool mediaScanProtectionWarning;
 
   bool get isSuccess => error == null;
 }

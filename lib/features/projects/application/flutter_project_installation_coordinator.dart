@@ -1,5 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
+import 'dart:typed_data';
+
 import '../data/saf_workspace_gateway.dart';
 import '../domain/flutter_project_installation.dart';
 import '../domain/flutter_template_validator.dart';
@@ -165,11 +167,19 @@ class FlutterProjectInstallationCoordinator
         );
       }
       report(0.45);
+        final mediaScanProtectionApplied =
+            await _ensureMediaScanProtection(createdDirectory.uri);
+
 
       await _extractor.extract(
         template,
         destinationDirectoryUri: createdDirectory.uri,
         metadata: metadata,
+        onProgress: (extractionProgress) {
+          final normalizedProgress =
+              extractionProgress.clamp(0.0, 1.0).toDouble();
+          report(0.45 + normalizedProgress * 0.40);
+        },
       );
       report(0.85);
 
@@ -198,6 +208,7 @@ class FlutterProjectInstallationCoordinator
       return ProjectInstallResult.success(
         projectName: metadata.displayName.trim(),
         projectUri: createdDirectory.uri,
+        mediaScanProtectionWarning: !mediaScanProtectionApplied,
       );
     } catch (error) {
       final failure = error is _InstallationFailure
@@ -214,6 +225,30 @@ class FlutterProjectInstallationCoordinator
         failure,
         recoveryError: recoveryError,
       );
+    }
+  }
+
+  Future<bool> _ensureMediaScanProtection(String projectUri) async {
+    try {
+      final children = await _fileManagerGateway.listChildren(projectUri);
+
+      for (final child in children) {
+        if (child.name == '.nomedia') {
+          return !child.isDirectory;
+        }
+      }
+
+      final marker = await _fileManagerGateway.createFileBytes(
+        projectUri,
+        '.nomedia',
+        Uint8List(0),
+        mimeType: 'application/octet-stream',
+      );
+
+      return marker.name == '.nomedia' && !marker.isDirectory;
+    } catch (_) {
+      // Gallery protection is best-effort; project creation must continue.
+      return false;
     }
   }
 

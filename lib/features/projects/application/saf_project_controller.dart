@@ -7,6 +7,7 @@ import '../data/saf_workspace_gateway.dart';
 import '../domain/flutter_project_installation.dart';
 import 'saf_project_session.dart';
 import '../../editor/application/workspace_editor_session.dart';
+import '../../editor/data/saf_editor_file_operations.dart';
 
 class SafProjectController extends ChangeNotifier {
   SafProjectController({
@@ -197,7 +198,14 @@ class SafProjectController extends ChangeNotifier {
       final workspace = await _repository.pickGeneralWorkspace();
       if (workspace == null) return null;
 
-      return WorkspaceEditorSession(workspace: workspace);
+      final fileManager =
+          _repository.createWorkspaceFileManager(workspace.rootPath);
+      return WorkspaceEditorSession(
+        workspace: workspace,
+        fileOperations: fileManager == null
+            ? null
+            : SafEditorFileOperations(fileManager),
+      );
     } catch (error) {
       _errorMessage = error.toString();
       return null;
@@ -234,9 +242,15 @@ class SafProjectController extends ChangeNotifier {
     }
   }
 
-  Future<ProjectDeletionResult> deleteProject(String uri) async {
+  Future<ProjectDeletionResult> deleteProject(
+    String uri, {
+    void Function(double progress)? onProgress,
+  }) async {
     try {
-      final result = await _repository.deleteProject(uri);
+      final result = await _repository.deleteProject(
+        uri,
+        onProgress: onProgress,
+      );
       _recentProjects = _recentProjects
           .where((record) => record.uri != uri)
           .toList(growable: true);

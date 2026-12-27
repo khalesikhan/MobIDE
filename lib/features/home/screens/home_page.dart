@@ -630,6 +630,7 @@ class HomePage extends StatelessWidget {
                 content: SizedBox(
                   width: 420,
                   child: SingleChildScrollView(
+                    padding: const EdgeInsets.only(top: 12),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -778,12 +779,22 @@ class HomePage extends StatelessWidget {
                         ],
                         if (isInstalling) ...[
                           const SizedBox(height: 18),
-                          LinearProgressIndicator(
-                            value: progress,
-                            color: AppColors.orange,
-                            backgroundColor: AppColors.panel,
-                            minHeight: 6,
-                            borderRadius: BorderRadius.circular(8),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 0,
+                              end: progress,
+                            ),
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeInOut,
+                            builder: (context, animatedProgress, child) {
+                              return LinearProgressIndicator(
+                                value: animatedProgress,
+                                color: AppColors.orange,
+                                backgroundColor: AppColors.panel,
+                                minHeight: 6,
+                                borderRadius: BorderRadius.circular(8),
+                              );
+                            },
                           ),
                           const SizedBox(height: 8),
                           Text(
@@ -851,6 +862,14 @@ class HomePage extends StatelessWidget {
       lastOpenedAt: DateTime.now(),
       hasAccess: true,
     );
+
+    if (result.mediaScanProtectionWarning) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(l10n.installMediaScanProtectionWarning),
+        ),
+      );
+    }
 
     await _openCreatedProject(context, project);
   }
@@ -935,7 +954,7 @@ class HomePage extends StatelessWidget {
   void _enterIde(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const EditorPage(),
+        builder: (_) => EditorPage(workspaceController: projectController),
       ),
     );
   }
@@ -990,40 +1009,123 @@ class HomePage extends StatelessWidget {
           _showProjectMessage(context, l10n.projectActionFailed);
           return;
         }
-        final confirmed = await showDialog<bool>(
+
+        final result = await showDialog<ProjectDeletionResult?>(
           context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: Text(l10n.projectDeleteConfirmTitle),
-            content: Text(l10n.projectDeleteConfirmMessage),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, false),
-                child: Text(l10n.cancel),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext, true),
-                child: Text(
-                  l10n.projectMenuDelete,
-                  style: const TextStyle(color: Color(0xFFFF7547)),
-                ),
-              ),
-            ],
-          ),
+          barrierDismissible: false,
+          builder: (dialogContext) {
+            var isDeleting = false;
+            var progress = 0.0;
+
+            return StatefulBuilder(
+              builder: (context, setDialogState) {
+                return PopScope(
+                  canPop: !isDeleting,
+                  child: AlertDialog(
+                    title: Text(l10n.projectDeleteConfirmTitle),
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l10n.projectDeleteConfirmMessage),
+                        if (isDeleting) ...[
+                          const SizedBox(height: 20),
+                          TweenAnimationBuilder<double>(
+                            tween: Tween<double>(
+                              begin: 0,
+                              end: progress,
+                            ),
+                            duration: const Duration(milliseconds: 180),
+                            curve: Curves.easeInOut,
+                            builder: (context, animatedProgress, child) {
+                              return LinearProgressIndicator(
+                                value: animatedProgress,
+                                color: AppColors.orange,
+                                backgroundColor: AppColors.panel,
+                                minHeight: 6,
+                                borderRadius: BorderRadius.circular(8),
+                              );
+                            },
+                          ),
+                          const SizedBox(height: 10),
+                          Align(
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${(progress * 100).round()}%',
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    actions: [
+                      if (!isDeleting)
+                        TextButton(
+                          onPressed: () => Navigator.pop(dialogContext),
+                          child: Text(l10n.cancel),
+                        ),
+                      TextButton(
+                        onPressed: isDeleting
+                            ? null
+                            : () async {
+                                setDialogState(() {
+                                  isDeleting = true;
+                                  progress = 0;
+                                });
+
+                                try {
+                                  final deletionResult =
+                                      await projectController.deleteProject(
+                                    project.uri,
+                                    onProgress: (value) {
+                                      if (!dialogContext.mounted) return;
+                                      setDialogState(() {
+                                        progress = value
+                                            .clamp(0.0, 1.0)
+                                            .toDouble();
+                                      });
+                                    },
+                                  );
+
+                                  if (!dialogContext.mounted) return;
+                                  Navigator.pop(
+                                    dialogContext,
+                                    deletionResult,
+                                  );
+                                } catch (_) {
+                                  if (!dialogContext.mounted) return;
+                                  Navigator.pop(dialogContext);
+
+                                  if (context.mounted) {
+                                    _showProjectMessage(
+                                      context,
+                                      l10n.projectActionFailed,
+                                    );
+                                  }
+                                }
+                              },
+                        child: Text(
+                          l10n.projectMenuDelete,
+                          style: const TextStyle(
+                            color: Color(0xFFFF7547),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            );
+          },
         );
-        if (confirmed != true || !context.mounted) return;
-        try {
-          final result = await projectController.deleteProject(project.uri);
-          if (!context.mounted) return;
-          _showProjectMessage(
-            context,
-            result == ProjectDeletionResult.deletedButRecentCleanupFailed
-                ? l10n.projectDeleteCleanupFailed
-                : l10n.projectDeleteSuccess,
-          );
-        } catch (_) {
-          if (!context.mounted) return;
-          _showProjectMessage(context, l10n.projectActionFailed);
-        }
+
+        if (result == null || !context.mounted) return;
+
+        _showProjectMessage(
+          context,
+          result == ProjectDeletionResult.deletedButRecentCleanupFailed
+              ? l10n.projectDeleteCleanupFailed
+              : l10n.projectDeleteSuccess,
+        );
         break;
     }
   }

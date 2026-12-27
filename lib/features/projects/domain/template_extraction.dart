@@ -26,5 +26,6 @@ abstract interface class TemplateExtractor {
     ValidatedTemplateArchive template, {
     required String destinationDirectoryUri,
     required ProjectMetadata metadata,
+    void Function(double progress)? onProgress,
   });
 }

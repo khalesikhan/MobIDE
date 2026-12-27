@@ -244,4 +244,66 @@ void main() {
     controller.dispose();
     focusNode.dispose();
   });
+
+  testWidgets('expands gutter width for line numbers with more digits',
+      (tester) async {
+    final controller = TextEditingController(
+      text: List<String>.filled(10000, 'line').join('\n'),
+    );
+    final focusNode = FocusNode();
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeEditorSurface(
+            controller: controller,
+            focusNode: focusNode,
+            autofocus: false,
+          ),
+        ),
+      ),
+    );
+
+    final gutter = find.byKey(const ValueKey('line-number-gutter'));
+    expect(gutter, findsOneWidget);
+    expect(tester.getSize(gutter).width, greaterThan(48));
+  });
+
+
+
+  testWidgets('updates gutter width when line count gains a digit',
+      (tester) async {
+    final controller = TextEditingController(
+      text: List<String>.filled(9, 'line').join('\n'),
+    );
+    final focusNode = FocusNode();
+
+    addTearDown(controller.dispose);
+    addTearDown(focusNode.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CodeEditorSurface(
+            controller: controller,
+            focusNode: focusNode,
+            autofocus: false,
+          ),
+        ),
+      ),
+    );
+
+    final gutter = find.byKey(
+      const ValueKey('line-number-gutter'),
+    );
+    final initialWidth = tester.getSize(gutter).width;
+
+    controller.text = List<String>.filled(10, 'line').join('\n');
+    await tester.pump();
+
+    expect(tester.getSize(gutter).width, greaterThan(initialWidth));
+  });
+
 }

@@ -38,6 +38,13 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
   bool _isSynchronizingScroll = false;
   int _lineCount = 1;
 
+  double get _gutterWidth {
+    final digitCount = _lineCount.toString().length;
+    final requiredWidth =
+        digitCount * CodeEditorSurface._fontSize * 0.6 + 18;
+    return requiredWidth > 48 ? requiredWidth : 48;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -136,7 +143,8 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SizedBox(
-            width: 48,
+            key: const ValueKey('line-number-gutter'),
+            width: _gutterWidth,
             child: ColoredBox(
               color: CodeEditorSurface._gutterColor,
               child: ListView.builder(

@@ -49,6 +49,24 @@ void main() {
       );
     });
 
+    test('reports progress after each directory and file operation', () async {
+      final writer = _FakeSafTemplateWriter();
+      final extractor = FlutterTemplateExtractor(writer: writer);
+      final progress = <double>[];
+
+      await extractor.extract(
+        _archive([
+          _file('lib/main.dart', [1]),
+          _file('assets/logo.bin', [2]),
+        ]),
+        destinationDirectoryUri: destinationUri,
+        metadata: metadata,
+        onProgress: progress.add,
+      );
+
+      expect(progress, [0, 0.25, 0.5, 0.75, 1]);
+    });
+
     test('creates implicit parent directories', () async {
       final writer = _FakeSafTemplateWriter();
       final extractor = FlutterTemplateExtractor(writer: writer);
