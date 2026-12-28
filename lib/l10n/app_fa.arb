@@ -54,6 +54,7 @@
   "scratchSaveAsRequired": "پیش از خروج، سند موقت را با گزینهٔ «ذخیره با نام» ذخیره کنید.",
   "scratchSaveAsTitle": "ذخیرهٔ سند با نام",
   "scratchSaveAsTooltip": "ذخیره با نام",
+  "fileSaved": "فایل ذخیره شد.",
   "projectActions": "عملیات پروژه",
   "projectMenuEditInfo": "ویرایش اطلاعات پروژه",
   "projectMenuRename": "تغییر نام",

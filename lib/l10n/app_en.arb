@@ -54,6 +54,7 @@
   "scratchSaveAsRequired": "Save the temporary document with Save As before exiting.",
   "scratchSaveAsTitle": "Save document as",
   "scratchSaveAsTooltip": "Save as",
+  "fileSaved": "File saved.",
   "projectActions": "Project actions",
   "projectMenuEditInfo": "Edit project info",
   "projectMenuRename": "Rename",

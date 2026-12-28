@@ -550,10 +550,14 @@ void main() {
       ];
 
       for (final tooltip in actionTooltips) {
+        final shouldBeEnabledBeforeSelection =
+            tooltip == 'New file' || tooltip == 'New folder';
         expect(
           actionButton(tooltip).onPressed,
-          isNull,
-          reason: '$tooltip must be disabled before selecting a node.',
+          shouldBeEnabledBeforeSelection ? isNotNull : isNull,
+          reason: shouldBeEnabledBeforeSelection
+              ? '$tooltip must be enabled at the workspace root.'
+              : '$tooltip must be disabled before selecting a node.',
         );
       }
 
@@ -1679,6 +1683,104 @@ testWidgets('renames a selected file from the Explorer toolbar',
       expect(await session.workspace.readFile('scratch.dart'), savedText);
       expect(session.openDocuments.isOpen('scratch.dart'), isTrue);
       expect(session.isDirty('scratch.dart'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'creates a folder from Save As and saves the document inside it',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'save-as-create-folder-ui-test',
+      );
+
+      const savedText = 'void main() { print("inside new folder"); }';
+      await tester.enterText(find.byType(TextField).first, savedText);
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Save as'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byIcon(Icons.create_new_folder_outlined));
+      await tester.pumpAndSettle();
+
+      final nameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == 'Name',
+      );
+      await tester.enterText(nameField, 'created');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(explorerText('created'), findsOneWidget);
+
+      await tester.tap(find.text('Use this folder'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(nameField, 'scratch.dart');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      const savedPath = 'created/scratch.dart';
+      expect(await session.workspace.readFile(savedPath), savedText);
+      expect(session.openDocuments.isOpen(savedPath), isTrue);
+      expect(session.isDirty(savedPath), isFalse);
+    },
+  );
+
+  testWidgets(
+    'keeps Save As available and saves another copy after the first save',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'save-as-repeat-ui-test',
+      );
+
+      const savedText = 'void main() { print("save as twice"); }';
+      await tester.enterText(find.byType(TextField).first, savedText);
+      await tester.pump();
+
+      await tester.tap(find.byTooltip('Save as'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('Workspace root'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use this folder'));
+      await tester.pumpAndSettle();
+
+      final nameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == 'Name',
+      );
+      await tester.enterText(nameField, 'first_copy.dart');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(
+        await session.workspace.readFile('first_copy.dart'),
+        savedText,
+      );
+      expect(find.byTooltip('Save as'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Save as'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('Workspace root'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use this folder'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(nameField, 'second_copy.dart');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(
+        await session.workspace.readFile('first_copy.dart'),
+        savedText,
+      );
+      expect(
+        await session.workspace.readFile('second_copy.dart'),
+        savedText,
+      );
+      expect(find.byTooltip('Save as'), findsOneWidget);
     },
   );
 

@@ -413,6 +413,65 @@ class _EditorPageState extends State<EditorPage> {
     });
   }
 
+  Future<void> _createSaveAsDestinationFolder() async {
+    final session = _session;
+    if (_pendingDestinationAction != 'saveAs' ||
+        session is! WorkspaceEditorSession ||
+        session.fileOperations == null ||
+        _isSaving) {
+      return;
+    }
+
+    final l10n = AppLocalizations.of(context)!;
+    final name = await _showExplorerNameDialog(
+      title: l10n.fileActionNewFolder,
+      hint: l10n.fileActionNameHint,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.fileActionCreate,
+    );
+
+    if (!mounted ||
+        name == null ||
+        name.trim().isEmpty ||
+        _pendingDestinationAction != 'saveAs' ||
+        _isSaving) {
+      return;
+    }
+
+    try {
+      final created = await session.fileOperations!.createDirectory(
+        _destinationPath ?? '',
+        name.trim(),
+      );
+      if (!mounted) return;
+      setState(() => _destinationPath = created.path);
+      await _refreshProjectFiles();
+    } catch (error) {
+      if (!mounted) return;
+      _showEditorSnackBar(error.toString());
+    }
+  }
+
+  void _showEditorSnackBar(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: _editorColor,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: Color(0xFF34465A)),
+          ),
+          content: Text(
+            message,
+            style: const TextStyle(color: _textColor),
+          ),
+        ),
+      );
+  }
+
   Future<void> _saveCurrentFile() async {
     final session = _session;
     final path = _activePath;
@@ -425,9 +484,7 @@ class _EditorPageState extends State<EditorPage> {
       if (!mounted) return;
 
       setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('File saved')),
-      );
+      _showEditorSnackBar(AppLocalizations.of(context)!.fileSaved);
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1250,6 +1307,9 @@ void _handleExplorerAction(String action) {
     final canCreateExplorerItem = fileOperations != null &&
         !_multiSelectionMode &&
         !isSelectingDestination;
+    final canCreateSaveAsFolder = fileOperations != null &&
+        _pendingDestinationAction == 'saveAs' &&
+        !_isSaving;
     final canRunMoveAction = fileOperations != null &&
         !isSelectingDestination &&
         (_multiSelectionMode
@@ -1319,9 +1379,11 @@ void _handleExplorerAction(String action) {
                 ),
                 IconButton(
                   tooltip: l10n.fileActionNewFolder,
-                  onPressed: canCreateExplorerItem
-                    ? () => _handleExplorerAction('newFolder')
-                    : null,
+                  onPressed: canCreateSaveAsFolder
+                      ? _createSaveAsDestinationFolder
+                      : canCreateExplorerItem
+                          ? () => _handleExplorerAction('newFolder')
+                          : null,
                   icon: const Icon(Icons.create_new_folder_outlined, color: _accentColor),
                 ),
                 IconButton(
@@ -1747,8 +1809,7 @@ void _handleExplorerAction(String action) {
               icon: const Icon(Icons.folder_open_rounded),
             ),
           if (_session is WorkspaceEditorSession &&
-              (_session as WorkspaceEditorSession).fileOperations != null &&
-              _activePath == null)
+              (_session as WorkspaceEditorSession).fileOperations != null)
             IconButton(
               tooltip: AppLocalizations.of(context)!.scratchSaveAsTooltip,
               onPressed: _isSaving || _isSwitchingFile ? null : _startSaveAs,

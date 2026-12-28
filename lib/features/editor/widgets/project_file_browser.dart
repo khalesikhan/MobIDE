@@ -97,6 +97,17 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
         expandedPathSet.add(selectedPath);
       }
     }
+
+    final destinationFolderPaths = <String>{};
+    var destinationPath = widget.destinationPath;
+    while (destinationPath != null && destinationPath.isNotEmpty) {
+      destinationFolderPaths.add(destinationPath);
+      final separator = destinationPath.lastIndexOf('/');
+      if (separator < 0) break;
+      destinationPath = destinationPath.substring(0, separator);
+    }
+    expandedPathSet.addAll(destinationFolderPaths);
+    _expandedFolders.addAll(destinationFolderPaths);
     final expandedPaths = expandedPathSet.toList()
       ..sort((a, b) => a.length.compareTo(b.length));
 
