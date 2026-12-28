@@ -818,8 +818,7 @@ class _EditorPageState extends State<EditorPage> {
 
     final fileOperations = _fileOperationsFor(session);
     if (fileOperations == null ||
-        selectedPath == null ||
-        selectedIsDirectory == null) {
+        (selectedPath != null && selectedIsDirectory == null)) {
       return;
     }
 
@@ -833,11 +832,13 @@ class _EditorPageState extends State<EditorPage> {
 
     if (!mounted || name == null || name.isEmpty) return;
 
-    final parentPath = selectedIsDirectory
-        ? selectedPath
-        : selectedPath.contains('/')
-            ? selectedPath.substring(0, selectedPath.lastIndexOf('/'))
-            : '';
+    final parentPath = selectedPath == null
+        ? ''
+        : selectedIsDirectory == true
+            ? selectedPath
+            : selectedPath.contains('/')
+                ? selectedPath.substring(0, selectedPath.lastIndexOf('/'))
+                : '';
 
     try {
       final created = isDirectory
@@ -1246,6 +1247,9 @@ void _handleExplorerAction(String action) {
         _selectedExplorerPath != null &&
         !_multiSelectionMode &&
         !isSelectingDestination;
+    final canCreateExplorerItem = fileOperations != null &&
+        !_multiSelectionMode &&
+        !isSelectingDestination;
     final canRunMoveAction = fileOperations != null &&
         !isSelectingDestination &&
         (_multiSelectionMode
@@ -1308,14 +1312,14 @@ void _handleExplorerAction(String action) {
               children: [
                 IconButton(
                   tooltip: l10n.fileActionNewFile,
-                  onPressed: canRunSingleFileAction
+                  onPressed: canCreateExplorerItem
                     ? () => _handleExplorerAction('newFile')
                     : null,
                   icon: const Icon(Icons.note_add_outlined, color: _accentColor),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionNewFolder,
-                  onPressed: canRunSingleFileAction
+                  onPressed: canCreateExplorerItem
                     ? () => _handleExplorerAction('newFolder')
                     : null,
                   icon: const Icon(Icons.create_new_folder_outlined, color: _accentColor),

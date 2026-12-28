@@ -776,6 +776,66 @@ void main() {
 
 
   testWidgets(
+    'creates a file at workspace root without an Explorer selection',
+    (tester) async {
+      await _pumpGeneralWorkspaceEditor(
+        tester,
+        'create-root-file-without-selection-test',
+      );
+
+      await tester.tap(find.byTooltip('New file'));
+      await tester.pumpAndSettle();
+
+      final nameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Name',
+      );
+      expect(nameField, findsOneWidget);
+
+      await tester.enterText(nameField, 'root_notes.txt');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(explorerText('root_notes.txt'), findsOneWidget);
+      final browser = tester.widget<ProjectFileBrowser>(
+        find.byType(ProjectFileBrowser),
+      );
+      expect(browser.selectedPath, 'root_notes.txt');
+    },
+  );
+
+  testWidgets(
+    'creates a folder at workspace root without an Explorer selection',
+    (tester) async {
+      await _pumpGeneralWorkspaceEditor(
+        tester,
+        'create-root-folder-without-selection-test',
+      );
+
+      await tester.tap(find.byTooltip('New folder'));
+      await tester.pumpAndSettle();
+
+      final nameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Name',
+      );
+      expect(nameField, findsOneWidget);
+
+      await tester.enterText(nameField, 'root_features');
+      await tester.tap(find.text('Create'));
+      await tester.pumpAndSettle();
+
+      expect(explorerText('root_features'), findsOneWidget);
+      final browser = tester.widget<ProjectFileBrowser>(
+        find.byType(ProjectFileBrowser),
+      );
+      expect(browser.selectedPath, 'root_features');
+    },
+  );
+
+  testWidgets(
     'creates a file inside the selected Explorer folder',
     (tester) async {
       await _pumpGeneralWorkspaceEditor(tester, 'create-file-in-folder-test');
