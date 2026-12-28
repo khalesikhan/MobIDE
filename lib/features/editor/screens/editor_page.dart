@@ -799,7 +799,9 @@ class _EditorPageState extends State<EditorPage> {
           ? null
           : session as EditorSessionFileOperations;
     }
-    return session is EditorSessionFileOperations ? session : null;
+    return session is EditorSessionFileOperations
+        ? session as EditorSessionFileOperations
+        : null;
   }
 
   Future<void> _createExplorerItem({required bool isDirectory}) async {
