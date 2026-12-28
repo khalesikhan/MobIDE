@@ -824,43 +824,12 @@ class _EditorPageState extends State<EditorPage> {
     }
 
     final l10n = AppLocalizations.of(context)!;
-    final nameController = TextEditingController();
-    String? name;
-
-    try {
-      name = await showDialog<String>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: Text(
-            isDirectory ? l10n.fileActionNewFolder : l10n.fileActionNewFile,
-          ),
-          content: TextField(
-            controller: nameController,
-            autofocus: true,
-            decoration: InputDecoration(
-              hintText: l10n.fileActionNameHint,
-            ),
-            onSubmitted: (value) {
-              Navigator.pop(dialogContext, value.trim());
-            },
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: Text(l10n.cancel),
-            ),
-            FilledButton(
-              onPressed: () {
-                Navigator.pop(dialogContext, nameController.text.trim());
-              },
-              child: Text(l10n.fileActionCreate),
-            ),
-          ],
-        ),
-      );
-    } finally {
-      nameController.dispose();
-    }
+    final name = await _showExplorerNameDialog(
+      title: isDirectory ? l10n.fileActionNewFolder : l10n.fileActionNewFile,
+      hint: l10n.fileActionNameHint,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.fileActionCreate,
+    );
 
     if (!mounted || name == null || name.isEmpty) return;
 
@@ -904,41 +873,13 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   final l10n = AppLocalizations.of(context)!;
-  final controller = TextEditingController(
-    text: selectedPath.split('/').last,
+  final newName = await _showExplorerNameDialog(
+    title: l10n.fileActionRename,
+    hint: l10n.fileActionNameHint,
+    cancelLabel: l10n.cancel,
+    confirmLabel: l10n.fileActionRename,
+    initialValue: selectedPath.split('/').last,
   );
-  String? newName;
-
-  try {
-    newName = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(l10n.fileActionRename),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          decoration: InputDecoration(
-            hintText: l10n.fileActionNameHint,
-          ),
-          onSubmitted: (value) =>
-              Navigator.pop(dialogContext, value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(l10n.cancel),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.pop(dialogContext, controller.text.trim()),
-            child: Text(l10n.fileActionRename),
-          ),
-        ],
-      ),
-    );
-  } finally {
-    controller.dispose();
-  }
 
   if (!mounted || newName == null || newName.isEmpty) return;
 
@@ -1131,44 +1072,12 @@ void _handleExplorerAction(String action) {
       }
 
       final l10n = AppLocalizations.of(context)!;
-      final nameController = TextEditingController();
-      String? name;
-
-      try {
-        name = await showDialog<String>(
-          context: context,
-          builder: (dialogContext) => AlertDialog(
-            title: Text(l10n.scratchSaveAsTitle),
-            content: TextField(
-              controller: nameController,
-              autofocus: true,
-              decoration: InputDecoration(
-                hintText: l10n.fileActionNameHint,
-              ),
-              onSubmitted: (value) {
-                Navigator.pop(dialogContext, value.trim());
-              },
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: Text(l10n.cancel),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(
-                    dialogContext,
-                    nameController.text.trim(),
-                  );
-                },
-                child: Text(l10n.fileActionCreate),
-              ),
-            ],
-          ),
-        );
-      } finally {
-        nameController.dispose();
-      }
+      final name = await _showExplorerNameDialog(
+        title: l10n.scratchSaveAsTitle,
+        hint: l10n.fileActionNameHint,
+        cancelLabel: l10n.cancel,
+        confirmLabel: l10n.fileActionCreate,
+      );
 
       if (!mounted) return;
       if (name == null || name.trim().isEmpty) {
@@ -1306,6 +1215,25 @@ void _handleExplorerAction(String action) {
           SnackBar(content: Text(error.toString())),
         );
     }
+  }
+
+  Future<String?> _showExplorerNameDialog({
+    required String title,
+    required String hint,
+    required String cancelLabel,
+    required String confirmLabel,
+    String initialValue = '',
+  }) {
+    return showDialog<String>(
+      context: context,
+      builder: (_) => _ExplorerNameDialog(
+        title: title,
+        hint: hint,
+        cancelLabel: cancelLabel,
+        confirmLabel: confirmLabel,
+        initialValue: initialValue,
+      ),
+    );
   }
 
   Widget _buildExplorerPanel() {
@@ -1936,6 +1864,68 @@ void _handleExplorerAction(String action) {
         ),
       ),
       ),
+    );
+  }
+}
+
+class _ExplorerNameDialog extends StatefulWidget {
+  const _ExplorerNameDialog({
+    required this.title,
+    required this.hint,
+    required this.cancelLabel,
+    required this.confirmLabel,
+    this.initialValue = '',
+  });
+
+  final String title;
+  final String hint;
+  final String cancelLabel;
+  final String confirmLabel;
+  final String initialValue;
+
+  @override
+  State<_ExplorerNameDialog> createState() => _ExplorerNameDialogState();
+}
+
+class _ExplorerNameDialogState extends State<_ExplorerNameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialValue);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    Navigator.pop(context, _controller.text.trim());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(hintText: widget.hint),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }

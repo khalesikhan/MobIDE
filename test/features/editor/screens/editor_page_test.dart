@@ -1777,7 +1777,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
     final entries = await session.listDirectory();
     expect(entries.any((entry) => entry.path == 'README.md'), isTrue);
     expect(session.openDocuments.isOpen('README.md'), isTrue);
-    expect(find.text('README.md'), findsOneWidget);
+    expect(explorerText('README.md'), findsOneWidget);
     expect(find.byType(SnackBar), findsOneWidget);
   });
 
