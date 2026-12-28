@@ -274,7 +274,10 @@ void main() {
     (tester) async {
       final gateway = _EditorPageWorkspaceGateway();
       final controller = SafProjectController(
-        repository: SafProjectRepository(gateway: gateway),
+        repository: SafProjectRepository(
+          gateway: gateway,
+          preferences: _EditorPageMemoryPreferences(),
+        ),
       );
       addTearDown(controller.dispose);
 
@@ -1822,12 +1825,29 @@ Future<WorkspaceEditorSession> _pumpGeneralWorkspaceEditor(
 }
 
 class _EditorPageSessionController extends SafProjectController {
-  _EditorPageSessionController(this.session);
+  _EditorPageSessionController(this.session)
+      : super(
+          repository: SafProjectRepository(
+            preferences: _EditorPageMemoryPreferences(),
+          ),
+        );
 
   final WorkspaceEditorSession session;
 
   @override
   Future<WorkspaceEditorSession?> pickGeneralWorkspace() async => session;
+}
+
+class _EditorPageMemoryPreferences implements SafProjectPreferences {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<String?> getString(String key) async => _values[key];
+
+  @override
+  Future<void> setString(String key, String value) async {
+    _values[key] = value;
+  }
 }
 
 class _EditorPageWorkspaceGateway

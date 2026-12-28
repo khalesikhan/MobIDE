@@ -521,8 +521,24 @@ void main() {
       find.text('main.dart').evaluate().isNotEmpty,
       mainFileWasVisibleBeforeLongPress,
     );
-    expect(find.byIcon(Icons.keyboard_arrow_right_rounded), findsOneWidget);
-    expect(find.byIcon(Icons.keyboard_arrow_down_rounded), findsNothing);
+    final libRow = find.ancestor(
+      of: find.text('lib'),
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(
+        of: libRow,
+        matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: libRow,
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      ),
+      findsNothing,
+    );
 
     await tester.tap(find.text('assets'));
     await tester.pumpAndSettle();
@@ -802,11 +818,21 @@ void main() {
     await tester.tap(find.text('lib'));
     await tester.pumpAndSettle();
     expect(selectedPaths, {'lib'});
-    expect(find.text('main.dart'), findsNothing);
-
-    await tester.tap(find.byIcon(Icons.keyboard_arrow_right_rounded));
-    await tester.pumpAndSettle();
+    // Legacy tree construction expands discovered folders initially.
+    // Multi-selection must preserve that expansion state.
     expect(find.text('main.dart'), findsOneWidget);
+
+    final libRow = find.ancestor(
+      of: find.text('lib'),
+      matching: find.byType(ListTile),
+    );
+    expect(
+      find.descendant(
+        of: libRow,
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      ),
+      findsOneWidget,
+    );
     expect(selectedNodePaths, isEmpty);
 
     await tester.tap(find.text('main.dart'));

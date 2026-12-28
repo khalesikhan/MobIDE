@@ -52,7 +52,10 @@ void main() {
   test('general workspace works without SAF file operations', () async {
     final gateway = _WorkspaceOnlyGateway();
     final controller = SafProjectController(
-      repository: SafProjectRepository(gateway: gateway),
+      repository: SafProjectRepository(
+        gateway: gateway,
+        preferences: _ControllerMemoryPreferences(),
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -85,7 +88,10 @@ void main() {
   test('general workspace receives SAF file operations', () async {
     final gateway = _ControllerGateway();
     final controller = SafProjectController(
-      repository: SafProjectRepository(gateway: gateway),
+      repository: SafProjectRepository(
+        gateway: gateway,
+        preferences: _ControllerMemoryPreferences(),
+      ),
     );
     addTearDown(controller.dispose);
 
@@ -104,6 +110,18 @@ void main() {
 
     session.close();
   });
+}
+
+class _ControllerMemoryPreferences implements SafProjectPreferences {
+  final Map<String, String> _values = {};
+
+  @override
+  Future<String?> getString(String key) async => _values[key];
+
+  @override
+  Future<void> setString(String key, String value) async {
+    _values[key] = value;
+  }
 }
 
 class _WorkspaceOnlyGateway implements SafWorkspaceGateway {

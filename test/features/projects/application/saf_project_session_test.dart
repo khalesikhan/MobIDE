@@ -221,8 +221,54 @@ void main() {
     expect(session.isDirty('assets/lib/main.dart'), isTrue);
     expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
     expect(changes, [
-      {'lib/main.dart': 'assets/lib/main.dart'},
+      {
+        'lib': 'assets/lib',
+        'lib/main.dart': 'assets/lib/main.dart',
+      },
     ]);
+  });
+
+  test('moveMany cleans up the copy when open-document validation fails', () async {
+    final original = await session.openFile('lib/main.dart');
+    const occupiedDestination = EditorDocument(
+      id: 'occupied-destination',
+      text: 'destination document',
+    );
+    session.openDocuments.open(
+      'assets/main.dart',
+      occupiedDestination,
+    );
+
+    final changes = <Map<String, String>>[];
+    final subscription = session.pathChanges.listen(changes.add);
+
+    final result = await session.moveMany(
+      ['lib/main.dart'],
+      'assets',
+    );
+
+    await subscription.cancel();
+
+    expect(result.isComplete, isFalse);
+    expect(result.error, isA<StateError>());
+    expect(result.movedEntries, isEmpty);
+    expect(result.pathMappings, isEmpty);
+
+    expect(fileSystem.files['lib/main.dart'], 'void main() {}');
+    expect(fileSystem.files.containsKey('assets/main.dart'), isFalse);
+
+    expect(
+      identical(session.openDocuments.get('lib/main.dart'), original),
+      isTrue,
+    );
+    expect(
+      identical(
+        session.openDocuments.get('assets/main.dart'),
+        occupiedDestination,
+      ),
+      isTrue,
+    );
+    expect(changes, isEmpty);
   });
 
   test('moveMany preserves open documents and publishes successful path mappings', () async {

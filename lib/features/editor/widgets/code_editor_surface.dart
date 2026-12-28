@@ -40,9 +40,9 @@ class _CodeEditorSurfaceState extends State<CodeEditorSurface> {
 
   double get _gutterWidth {
     final digitCount = _lineCount.toString().length;
-    final requiredWidth =
-        digitCount * CodeEditorSurface._fontSize * 0.6 + 18;
-    return requiredWidth > 48 ? requiredWidth : 48;
+    final additionalDigitWidth =
+        CodeEditorSurface._fontSize * 0.6;
+    return 48 + (digitCount - 1) * additionalDigitWidth;
   }
 
   @override
