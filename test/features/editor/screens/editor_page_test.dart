@@ -1216,7 +1216,7 @@ void main() {
 
       expect(session.isDirty('empty/lib/main.dart'), isFalse);
       expect(session.openDocuments.isOpen('empty/lib/main.dart'), isTrue);
-      expect(find.text('File saved'), findsOneWidget);
+      expect(find.text('File saved.'), findsOneWidget);
     },
   );
 
@@ -1428,7 +1428,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
 
       expect(session.isDirty('source/main.dart'), isFalse);
       expect(session.openDocuments.isOpen('source/main.dart'), isTrue);
-      expect(find.text('File saved'), findsOneWidget);
+      expect(find.text('File saved.'), findsOneWidget);
     },
   );
 
@@ -1701,7 +1701,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.byIcon(Icons.create_new_folder_outlined));
+      await tester.tap(find.byTooltip('New folder'));
       await tester.pumpAndSettle();
 
       final nameField = find.byWidgetPredicate(
@@ -1763,13 +1763,22 @@ testWidgets('renames a selected file from the Explorer toolbar',
 
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
+
+      expect(find.text('Select destination folder'), findsOneWidget);
       await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
+
+      expect(find.text('Use this folder'), findsOneWidget);
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
 
-      await tester.enterText(nameField, 'second_copy.dart');
-      await tester.tap(find.text('Create'));
+      expect(find.text('Save document as'), findsOneWidget);
+      final secondNameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.hintText == 'Name',
+      );
+      await tester.enterText(secondNameField, 'second_copy.dart');
+      await tester.tap(find.text('Create').last);
       await tester.pumpAndSettle();
 
       expect(
