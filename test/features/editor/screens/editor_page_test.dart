@@ -1224,7 +1224,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
     await tester.tap(find.text('Rename').last);
     await tester.pumpAndSettle();
 
-    expect(find.text('NOTES.md'), findsOneWidget);
+    expect(explorerText('NOTES.md'), findsOneWidget);
     expect(find.text('README.md'), findsNothing);
     final browser = tester.widget<ProjectFileBrowser>(
       find.byType(ProjectFileBrowser),
