@@ -795,7 +795,9 @@ class _EditorPageState extends State<EditorPage> {
     EditorSession? session,
   ) {
     if (session is WorkspaceEditorSession) {
-      return session.fileOperations == null ? null : session;
+      return session.fileOperations == null
+          ? null
+          : session as EditorSessionFileOperations;
     }
     return session is EditorSessionFileOperations ? session : null;
   }
