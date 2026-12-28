@@ -512,7 +512,14 @@ class _EditorPageState extends State<EditorPage> {
 
       pendingDocumentSubscription =
           newEngine.documentChanges.listen((updatedDocument) {
-        session.updateDocument(path, updatedDocument);
+        if (!mounted || !identical(_engine, newEngine)) {
+          return;
+        }
+
+        final activePath = _activePath;
+        if (activePath != null) {
+          session.updateDocument(activePath, updatedDocument);
+        }
       });
 
       final previousPath = _activePath;
@@ -1433,14 +1440,15 @@ void _handleExplorerAction(String action) {
                   ),
                 ),
                 const SizedBox(height: 6),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
+                Wrap(
+                  alignment: WrapAlignment.end,
+                  spacing: 8,
+                  runSpacing: 4,
                   children: [
                     TextButton(
                       onPressed: _cancelExplorerDestination,
                       child: Text(l10n.cancel),
                     ),
-                    const SizedBox(width: 8),
                     FilledButton(
                       onPressed: _destinationPath == null
                           ? null

@@ -181,6 +181,7 @@ class FlutterTextEditorAdapter implements EditorEngineAdapter {
       engine.insertNewLine();
     } else {
       if (prefix == removedEnd && insertedText.isNotEmpty) {
+        engine.selectRange(prefix, prefix);
         engine.insertText(insertedText);
       } else {
         engine.replaceRange(prefix, removedEnd, insertedText);

@@ -18,6 +18,11 @@ import 'package:mobide/features/projects/data/saf_workspace_file_system.dart';
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 void main() {
+  Finder explorerText(String value) => find.descendant(
+        of: find.byType(ProjectFileBrowser),
+        matching: find.text(value),
+      );
+
 
   testWidgets(
     'closes a general workspace session when its EditorPage is disposed',
@@ -301,7 +306,7 @@ void main() {
       expect(find.text('main.dart'), findsNothing);
       expect(gateway.listedDirectories, ['']);
 
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
 
       expect(find.text('main.dart'), findsOneWidget);
@@ -410,7 +415,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Open Folder'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
 
       const actionTooltips = [
@@ -552,7 +557,7 @@ void main() {
         );
       }
 
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
 
       for (final tooltip in actionTooltips) {
@@ -574,7 +579,7 @@ void main() {
         );
       }
 
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
 
       for (final tooltip in actionTooltips) {
@@ -607,14 +612,14 @@ void main() {
         'copy-destination-test',
       );
 
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Copy'));
       await tester.pumpAndSettle();
 
       expect(find.text('Select destination folder'), findsOneWidget);
 
-      await tester.tap(find.text('empty'));
+      await tester.tap(explorerText('empty'));
       await tester.pumpAndSettle();
 
       final browser = tester.widget<ProjectFileBrowser>(
@@ -647,12 +652,12 @@ void main() {
     (tester) async {
       await _pumpGeneralWorkspaceEditor(tester, 'root-destination-test');
 
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Move'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
 
       var browser = tester.widget<ProjectFileBrowser>(
@@ -676,7 +681,7 @@ void main() {
     (tester) async {
       await _pumpGeneralWorkspaceEditor(tester, 'invalid-destination-test');
 
-      await tester.longPress(find.text('lib'));
+      await tester.longPress(explorerText('lib'));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Move'));
@@ -684,7 +689,7 @@ void main() {
 
       expect(find.text('Select destination folder'), findsOneWidget);
 
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
 
       expect(
@@ -748,7 +753,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('README.md'), findsOneWidget);
 
-      await tester.longPress(find.text('README.md'));
+      await tester.longPress(explorerText('README.md'));
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsOneWidget);
 
@@ -774,7 +779,7 @@ void main() {
     'creates a file inside the selected Explorer folder',
     (tester) async {
       await _pumpGeneralWorkspaceEditor(tester, 'create-file-in-folder-test');
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('New file'));
       await tester.pumpAndSettle();
@@ -803,7 +808,7 @@ void main() {
         tester,
         'create-folder-in-folder-test',
       );
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('New folder'));
       await tester.pumpAndSettle();
@@ -832,7 +837,7 @@ void main() {
         tester,
         'create-file-from-file-selection-test',
       );
-      await tester.tap(find.text('README.md'));
+      await tester.tap(explorerText('README.md'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('New file'));
       await tester.pumpAndSettle();
@@ -864,8 +869,8 @@ void main() {
 
     await tester.tap(find.byTooltip('Select multiple items'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('README.md'));
-    await tester.tap(find.text('lib'));
+    await tester.tap(explorerText('README.md'));
+    await tester.tap(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Move'));
     await tester.pumpAndSettle();
@@ -904,12 +909,12 @@ void main() {
 
       await tester.tap(find.byTooltip('Select multiple items'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('README.md'));
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('README.md'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.byTooltip('Move'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('empty'));
+      await tester.tap(explorerText('empty'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -946,8 +951,8 @@ void main() {
     await tester.tap(find.byTooltip('Select multiple items'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('README.md'));
-    await tester.tap(find.text('lib'));
+    await tester.tap(explorerText('README.md'));
+    await tester.tap(explorerText('lib'));
     await tester.pumpAndSettle();
 
     final selectedBrowser = tester.widget<ProjectFileBrowser>(
@@ -962,7 +967,7 @@ void main() {
     await tester.tap(find.byTooltip('Move'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('empty'));
+    await tester.tap(explorerText('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -997,12 +1002,12 @@ void main() {
       'copy-file-ui-test',
     );
 
-    await tester.tap(find.text('README.md'));
+    await tester.tap(explorerText('README.md'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Copy'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('lib'));
+    await tester.tap(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -1020,12 +1025,12 @@ void main() {
       'copy-folder-ui-test',
     );
 
-    await tester.longPress(find.text('lib'));
+    await tester.longPress(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Copy').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('empty'));
+    await tester.tap(explorerText('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -1050,12 +1055,12 @@ void main() {
       'move-file-ui-test',
     );
 
-    await tester.tap(find.text('README.md'));
+    await tester.tap(explorerText('README.md'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Move'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('empty'));
+    await tester.tap(explorerText('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -1082,12 +1087,12 @@ void main() {
       'move-folder-ui-test',
     );
 
-    await tester.longPress(find.text('lib'));
+    await tester.longPress(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Move').last);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('empty'));
+    await tester.tap(explorerText('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -1115,19 +1120,19 @@ void main() {
         'move-open-folder-document-ui-test',
       );
 
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('main.dart'));
+      await tester.tap(explorerText('main.dart'));
       await tester.pumpAndSettle();
 
       expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
 
-      await tester.longPress(find.text('lib'));
+      await tester.longPress(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Move').last);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('empty'));
+      await tester.tap(explorerText('empty'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1159,9 +1164,9 @@ void main() {
       'move-dirty-folder-document-ui-test',
     );
 
-    await tester.tap(find.text('lib'));
+    await tester.tap(explorerText('lib'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('main.dart'));
+    await tester.tap(explorerText('main.dart'));
     await tester.pumpAndSettle();
 
     const dirtyText = 'void main() { print("dirty before move"); }';
@@ -1172,11 +1177,11 @@ void main() {
     expect(session.isDirty('lib/main.dart'), isTrue);
     expect(session.openDocuments.get('lib/main.dart')?.text, dirtyText);
 
-    await tester.longPress(find.text('lib'));
+    await tester.longPress(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Move').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('empty'));
+    await tester.tap(explorerText('empty'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Use this folder'));
     await tester.pumpAndSettle();
@@ -1205,7 +1210,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       (tester) async {
     await _pumpGeneralWorkspaceEditor(tester, 'rename-file-ui-test');
 
-    await tester.tap(find.text('README.md'));
+    await tester.tap(explorerText('README.md'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Rename'));
     await tester.pumpAndSettle();
@@ -1231,7 +1236,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       (tester) async {
     await _pumpGeneralWorkspaceEditor(tester, 'rename-folder-ui-test');
 
-    await tester.longPress(find.text('lib'));
+    await tester.longPress(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Rename').last);
     await tester.pumpAndSettle();
@@ -1248,7 +1253,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
     expect(find.text('source'), findsOneWidget);
     expect(find.text('lib'), findsNothing);
 
-    await tester.tap(find.text('source'));
+    await tester.tap(explorerText('source'));
     await tester.pumpAndSettle();
     expect(find.text('main.dart'), findsOneWidget);
 
@@ -1268,9 +1273,9 @@ testWidgets('renames a selected file from the Explorer toolbar',
         'rename-dirty-folder-document-ui-test',
       );
 
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('main.dart'));
+      await tester.tap(explorerText('main.dart'));
       await tester.pumpAndSettle();
 
       const dirtyText = 'void main() { print("dirty before rename"); }';
@@ -1282,7 +1287,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       expect(originalDocument, isNotNull);
       expect(session.isDirty('lib/main.dart'), isTrue);
 
-      await tester.longPress(find.text('lib'));
+      await tester.longPress(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rename').last);
       await tester.pumpAndSettle();
@@ -1323,15 +1328,15 @@ testWidgets('renames a selected file from the Explorer toolbar',
         'rename-open-folder-document-ui-test',
       );
 
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('main.dart'));
+      await tester.tap(explorerText('main.dart'));
       await tester.pumpAndSettle();
 
       expect(session.openDocuments.isOpen('lib/main.dart'), isTrue);
 
-      await tester.longPress(find.text('lib'));
+      await tester.longPress(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Rename').last);
       await tester.pumpAndSettle();
@@ -1410,7 +1415,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
 
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1451,7 +1456,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       await tester.pumpAndSettle();
 
       expect(find.text('Select destination folder'), findsOneWidget);
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1489,7 +1494,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       await tester.pumpAndSettle();
 
       expect(find.text('Select destination folder'), findsOneWidget);
-      await tester.tap(find.text('lib'));
+      await tester.tap(explorerText('lib'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1548,7 +1553,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       await tester.pump();
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1598,7 +1603,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1634,7 +1639,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
 
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1672,7 +1677,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
 
       await tester.tap(find.byTooltip('Save as'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Workspace root'));
+      await tester.tap(explorerText('Workspace root'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Use this folder'));
       await tester.pumpAndSettle();
@@ -1698,7 +1703,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       tester, 'delete-file-ui-test',
     );
 
-    await tester.longPress(find.text('README.md'));
+    await tester.longPress(explorerText('README.md'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete').last);
     await tester.pumpAndSettle();
@@ -1718,7 +1723,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       tester, 'delete-folder-ui-test',
     );
 
-    await tester.longPress(find.text('lib'));
+    await tester.longPress(explorerText('lib'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete').last);
     await tester.pumpAndSettle();
@@ -1738,7 +1743,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       tester, 'cancel-delete-ui-test',
     );
 
-    await tester.longPress(find.text('README.md'));
+    await tester.longPress(explorerText('README.md'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Delete').last);
     await tester.pumpAndSettle();
@@ -1758,7 +1763,7 @@ testWidgets('renames a selected file from the Explorer toolbar',
       tester, 'delete-open-file-ui-test',
     );
 
-    await tester.tap(find.text('README.md'));
+    await tester.tap(explorerText('README.md'));
     await tester.pumpAndSettle();
     expect(session.openDocuments.isOpen('README.md'), isTrue);
 
