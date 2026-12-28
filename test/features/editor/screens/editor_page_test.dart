@@ -1789,6 +1789,9 @@ testWidgets('renames a selected file from the Explorer toolbar',
         await session.workspace.readFile('second_copy.dart'),
         savedText,
       );
+      expect(session.openDocuments.isOpen('first_copy.dart'), isFalse);
+      expect(session.openDocuments.isOpen('second_copy.dart'), isTrue);
+      expect(session.isDirty('second_copy.dart'), isFalse);
       expect(find.byTooltip('Save as'), findsOneWidget);
     },
   );

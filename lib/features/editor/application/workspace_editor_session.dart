@@ -138,13 +138,31 @@ class WorkspaceEditorSession
         content: document.text,
       );
 
+      String? existingDocumentPath;
+      for (final entry in openDocuments.documentsByPath.entries) {
+        if (entry.value.id == document.id) {
+          existingDocumentPath = entry.key;
+          break;
+        }
+      }
+
       try {
         _ensureOpen();
-        openDocuments.open(
-          normalizeWorkspacePath(created.path),
-          document,
-          savedText: document.text,
-        );
+        final normalizedCreatedPath = normalizeWorkspacePath(created.path);
+        if (existingDocumentPath != null) {
+          // Save As keeps the previous file on disk while adopting the
+          // existing open document at the newly created path.
+          openDocuments.movePath(
+            existingDocumentPath,
+            normalizedCreatedPath,
+          );
+        } else {
+          openDocuments.open(
+            normalizedCreatedPath,
+            document,
+            savedText: document.text,
+          );
+        }
       } catch (operationError) {
         try {
           await operations.delete(normalizeWorkspacePath(created.path));
