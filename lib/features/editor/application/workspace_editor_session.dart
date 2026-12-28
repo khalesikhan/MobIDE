@@ -140,7 +140,7 @@ class WorkspaceEditorSession
 
       String? existingDocumentPath;
       for (final entry in openDocuments.documentsByPath.entries) {
-        if (entry.value.id == document.id) {
+        if (identical(entry.value, document)) {
           existingDocumentPath = entry.key;
           break;
         }
