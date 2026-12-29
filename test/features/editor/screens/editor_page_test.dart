@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -1911,6 +1912,147 @@ testWidgets('renames a selected file from the Explorer toolbar',
     expect(find.text('lib'), findsNothing);
   });
 
+  testWidgets(
+    'deletes a file through the long-press menu',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'long-press-delete-file-test',
+      );
+
+      await tester.longPress(explorerText('README.md'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete').last, findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete this item?'), findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      final entries = await session.listDirectory();
+      expect(entries.any((entry) => entry.path == 'README.md'), isFalse);
+      expect(explorerText('README.md'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'deletes a folder and its contents through the long-press menu',
+    (tester) async {
+      final gateway = _EditorPageWorkspaceGateway();
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'long-press-delete-folder-test',
+        gateway: gateway,
+      );
+
+      await tester.longPress(explorerText('lib'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete').last, findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete this item?'), findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      final entries = await session.listDirectory();
+      expect(entries.any((entry) => entry.path == 'lib'), isFalse);
+      expect(gateway._nodes.containsKey('lib'), isFalse);
+      expect(gateway._nodes.containsKey('lib/main.dart'), isFalse);
+      expect(explorerText('lib'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'removes the exact matching Recent project after deleting its folder',
+    (tester) async {
+      final gateway = _EditorPageWorkspaceGateway();
+      _EditorPageSessionController? controller;
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'delete-remembered-folder-test',
+        gateway: gateway,
+        recentProjectUris: ['${_EditorPageWorkspaceGateway.rootUri}/lib'],
+        onControllerCreated: (value) => controller = value,
+      );
+
+      expect(controller!.recentProjects.map((record) => record.uri),
+          contains('${_EditorPageWorkspaceGateway.rootUri}/lib'));
+
+      await tester.longPress(explorerText('lib'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(await session.listDirectory(), isNotEmpty);
+      expect(controller!.recentProjects, isEmpty);
+      expect(gateway._nodes.containsKey('lib'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'keeps Recent projects unchanged after deleting an ordinary folder',
+    (tester) async {
+      final gateway = _EditorPageWorkspaceGateway();
+      _EditorPageSessionController? controller;
+      await _pumpGeneralWorkspaceEditor(
+        tester,
+        'delete-ordinary-folder-test',
+        gateway: gateway,
+        recentProjectUris: ['${_EditorPageWorkspaceGateway.rootUri}/lib'],
+        onControllerCreated: (value) => controller = value,
+      );
+
+      await tester.longPress(explorerText('empty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller!.recentProjects.map((record) => record.uri),
+        ['${_EditorPageWorkspaceGateway.rootUri}/lib'],
+      );
+      expect(gateway._nodes.containsKey('empty'), isFalse);
+    },
+  );
+
+  testWidgets(
+    'keeps the Recent project when deleting its folder fails',
+    (tester) async {
+      final gateway = _EditorPageWorkspaceGateway()
+        ..failDeleteUri = '${_EditorPageWorkspaceGateway.rootUri}/lib';
+      _EditorPageSessionController? controller;
+      await _pumpGeneralWorkspaceEditor(
+        tester,
+        'delete-remembered-folder-failure-test',
+        gateway: gateway,
+        recentProjectUris: ['${_EditorPageWorkspaceGateway.rootUri}/lib'],
+        onControllerCreated: (value) => controller = value,
+      );
+
+      await tester.longPress(explorerText('lib'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      expect(
+        controller!.recentProjects.map((record) => record.uri),
+        ['${_EditorPageWorkspaceGateway.rootUri}/lib'],
+      );
+      expect(gateway._nodes.containsKey('lib'), isTrue);
+      expect(find.byType(SnackBar), findsOneWidget);
+    },
+  );
+
   testWidgets('cancelling Explorer deletion leaves the item unchanged',
       (tester) async {
     final session = await _pumpGeneralWorkspaceEditor(
@@ -1963,6 +2105,8 @@ Future<WorkspaceEditorSession> _pumpGeneralWorkspaceEditor(
   WidgetTester tester,
   String id, {
   _EditorPageWorkspaceGateway? gateway,
+  List<String> recentProjectUris = const [],
+  void Function(_EditorPageSessionController)? onControllerCreated,
 }) async {
   final workspaceGateway = gateway ?? _EditorPageWorkspaceGateway();
   final session = WorkspaceEditorSession(
@@ -1981,7 +2125,16 @@ Future<WorkspaceEditorSession> _pumpGeneralWorkspaceEditor(
       ),
     ),
   );
-  final controller = _EditorPageSessionController(session);
+  final preferences = _EditorPageMemoryPreferences(
+    recentProjectUris: recentProjectUris,
+  );
+  final controller = _EditorPageSessionController(
+    session,
+    gateway: workspaceGateway,
+    preferences: preferences,
+  );
+  onControllerCreated?.call(controller);
+  await controller.initialize();
 
   addTearDown(() => session.close(discardChanges: true));
   addTearDown(controller.dispose);
@@ -2004,10 +2157,14 @@ Future<WorkspaceEditorSession> _pumpGeneralWorkspaceEditor(
 }
 
 class _EditorPageSessionController extends SafProjectController {
-  _EditorPageSessionController(this.session)
-      : super(
+  _EditorPageSessionController(
+    this.session, {
+    required _EditorPageWorkspaceGateway gateway,
+    required _EditorPageMemoryPreferences preferences,
+  }) : super(
           repository: SafProjectRepository(
-            preferences: _EditorPageMemoryPreferences(),
+            gateway: gateway,
+            preferences: preferences,
           ),
         );
 
@@ -2018,6 +2175,24 @@ class _EditorPageSessionController extends SafProjectController {
 }
 
 class _EditorPageMemoryPreferences implements SafProjectPreferences {
+  _EditorPageMemoryPreferences({
+    List<String> recentProjectUris = const [],
+  }) {
+    if (recentProjectUris.isNotEmpty) {
+      _values['mobide.recent_projects'] = jsonEncode(
+        recentProjectUris
+            .map(
+              (uri) => {
+                'name': uri.split('/').last,
+                'uri': uri,
+                'lastOpenedAt': DateTime(2026).millisecondsSinceEpoch,
+              },
+            )
+            .toList(),
+      );
+    }
+  }
+
   final Map<String, String> _values = {};
 
   @override
@@ -2043,6 +2218,7 @@ class _EditorPageWorkspaceGateway
 
   final List<String> listedDirectories = [];
   String? failCopyAtPath;
+  String? failDeleteUri;
   Object? createTextError;
   Completer<void>? createTextStarted;
   Completer<void>? createTextGate;
@@ -2085,7 +2261,13 @@ class _EditorPageWorkspaceGateway
   Future<SafWorkspaceEntry?> pickDirectory() async => _entry('');
 
   @override
-  Future<bool> hasPersistedAccess(String uri) async => uri == rootUri;
+  Future<bool> hasPersistedAccess(String uri) async {
+    try {
+      return _nodes[_pathForUri(uri)]?.isDirectory ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
 
   @override
   Stream<SafWorkspaceEntry> walk(String rootUri) async* {
@@ -2164,6 +2346,9 @@ class _EditorPageWorkspaceGateway
 
   @override
   Future<void> delete(String uri) async {
+    if (uri == failDeleteUri) {
+      throw StateError('Simulated delete failure for $uri');
+    }
     final path = _pathForUri(uri);
     _nodes.removeWhere((key, _) => key == path || key.startsWith('$path/'));
   }

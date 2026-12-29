@@ -992,14 +992,35 @@ Future<void> _deleteExplorerItem() async {
   if (!mounted || confirmed != true) return;
 
   try {
-    await fileOperations.delete(selectedPath);
+    String? deletedUri;
+    if (selectedIsDirectory && session is WorkspaceEditorSession) {
+      deletedUri = await session.deleteAndGetUri(selectedPath);
+    } else {
+      await fileOperations.delete(selectedPath);
+    }
+
     if (!mounted) return;
 
+    if (deletedUri != null) {
+      final controller = widget.workspaceController;
+      final isRememberedProject = controller?.recentProjects.any(
+            (record) => record.uri == deletedUri,
+          ) ??
+          false;
+      if (isRememberedProject) {
+        try {
+          await controller!.removeRecentProject(deletedUri);
+        } catch (_) {
+          // Folder deletion succeeded; Recent cleanup is a separate step.
+        }
+      }
+    }
+
+    if (!mounted) return;
     setState(() {
       _selectedExplorerPath = null;
       _selectedExplorerIsDirectory = null;
     });
-
     await _refreshProjectFiles();
   } catch (error) {
     if (!mounted) return;

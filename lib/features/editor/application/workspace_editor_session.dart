@@ -245,6 +245,39 @@ class WorkspaceEditorSession
     });
   }
 
+  /// Deletes an entry and returns its exact backing URI when supported.
+  ///
+  /// The deletion remains serialized with all other workspace file lifecycle
+  /// operations. Non-URI-aware file systems still delete normally and return
+  /// null, so callers must not infer an identity from the relative path.
+  Future<String?> deleteAndGetUri(String path) {
+    return _runFileLifecycleExclusive(() async {
+      _ensureOpen();
+      final normalizedPath = normalizeWorkspacePath(path);
+
+      final hasOpenDocuments = openDocuments.documentsByPath.keys.any(
+        (openPath) =>
+            openPath == normalizedPath ||
+            openPath.startsWith('$normalizedPath/'),
+      );
+
+      if (hasOpenDocuments) {
+        throw StateError(
+          'Cannot delete an entry while documents inside it are open: '
+          '$normalizedPath',
+        );
+      }
+
+      final operations = _requireFileOperations();
+      if (operations is EditorFileDeletionWithUri) {
+        return operations.deleteAndGetUri(normalizedPath);
+      }
+
+      await operations.delete(normalizedPath);
+      return null;
+    });
+  }
+
   @override
   Future<EditorFileEntry> rename(String path, String newName) {
     return _runFileLifecycleExclusive(() async {

@@ -545,4 +545,12 @@ class SafFileManagerService {
     final entry = await _resolve(normalized);
     await _gateway.delete(entry.uri);
   }
+
+  /// Deletes the resolved entry and returns the exact URI that was deleted.
+  Future<String> deleteAndGetUri(String path) async {
+    final normalized = normalizeWorkspacePath(path);
+    final entry = await _resolve(normalized);
+    await _gateway.delete(entry.uri);
+    return entry.uri;
+  }
 }

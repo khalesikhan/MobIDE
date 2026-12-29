@@ -58,6 +58,12 @@ abstract interface class EditorFileOperations {
   Future<void> delete(String path);
 }
 
+/// Optional capability for deleting an entry while retrieving its exact
+/// backing URI. Implementations must return the URI of the entry they deleted.
+abstract interface class EditorFileDeletionWithUri {
+  Future<String> deleteAndGetUri(String path);
+}
+
 /// Optional capability exposed by sessions that support filesystem actions.
 abstract interface class EditorSessionFileOperations {
   Future<List<EditorFileEntry>> listDirectory([String path = '']);

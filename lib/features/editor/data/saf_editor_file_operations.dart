@@ -3,7 +3,8 @@ import '../../projects/application/saf_file_manager_service.dart';
 import '../../projects/data/saf_workspace_gateway.dart';
 
 /// Adapts the SAF file manager to the editor's filesystem contract.
-class SafEditorFileOperations implements EditorFileOperations {
+class SafEditorFileOperations
+    implements EditorFileOperations, EditorFileDeletionWithUri {
   const SafEditorFileOperations(this._fileManager);
 
   final SafFileManagerService _fileManager;
@@ -108,5 +109,10 @@ class SafEditorFileOperations implements EditorFileOperations {
   @override
   Future<void> delete(String path) {
     return _fileManager.delete(path);
+  }
+
+  @override
+  Future<String> deleteAndGetUri(String path) {
+    return _fileManager.deleteAndGetUri(path);
   }
 }

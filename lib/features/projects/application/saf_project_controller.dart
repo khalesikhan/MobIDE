@@ -267,7 +267,9 @@ class SafProjectController extends ChangeNotifier {
   Future<void> removeRecentProject(String uri) async {
     try {
       await _repository.removeRecentProject(uri);
-      _recentProjects = await _repository.loadRecentProjects();
+      _recentProjects = _recentProjects
+          .where((record) => record.uri != uri)
+          .toList(growable: true);
       _errorMessage = null;
     } catch (error) {
       _errorMessage = error.toString();
