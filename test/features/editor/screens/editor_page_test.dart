@@ -2159,12 +2159,12 @@ Future<WorkspaceEditorSession> _pumpGeneralWorkspaceEditor(
 class _EditorPageSessionController extends SafProjectController {
   _EditorPageSessionController(
     this.session, {
-    required _EditorPageWorkspaceGateway gateway,
-    required _EditorPageMemoryPreferences preferences,
+    _EditorPageWorkspaceGateway? gateway,
+    _EditorPageMemoryPreferences? preferences,
   }) : super(
           repository: SafProjectRepository(
-            gateway: gateway,
-            preferences: preferences,
+            gateway: gateway ?? _EditorPageWorkspaceGateway(),
+            preferences: preferences ?? _EditorPageMemoryPreferences(),
           ),
         );
 

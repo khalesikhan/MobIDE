@@ -270,7 +270,8 @@ class WorkspaceEditorSession
 
       final operations = _requireFileOperations();
       if (operations is EditorFileDeletionWithUri) {
-        return operations.deleteAndGetUri(normalizedPath);
+        return (operations as EditorFileDeletionWithUri)
+            .deleteAndGetUri(normalizedPath);
       }
 
       await operations.delete(normalizedPath);
