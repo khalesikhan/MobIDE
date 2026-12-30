@@ -96,5 +96,7 @@
   "problemsDockMoveLabel": "جابجایی مشکلات",
   "problemsDockMoveTooltip": "برای انتقال پنل مشکلات بکشید",
   "explorerEmptyState": "در این پروژه فایلی وجود ندارد",
-  "explorerUnsupportedFileType": "این نوع فایل پشتیبانی نمی‌شود"
+  "explorerUnsupportedFileType": "این نوع فایل پشتیبانی نمی‌شود",
+  "explorerBatchRenameTitle": "تغییر نام گروهی",
+  "explorerBatchRenameHint": "نام پایه برای موارد انتخاب‌شده"
 }

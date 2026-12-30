@@ -1,9 +1,46 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 import 'editor_session.dart';
 import 'editor_file_operations.dart';
+
+List<String> _orderedBatchSources(Iterable<String> sourcePaths) {
+  final sources = LinkedHashSet<String>.from(
+    sourcePaths.map(normalizeWorkspacePath),
+  ).toList();
+  final remaining = sources.toSet();
+  final ordered = <String>[];
+
+  while (remaining.isNotEmpty) {
+    String? next;
+
+    // Pick the earliest selected item whose selected ancestors are complete.
+    for (final candidate in sources) {
+      if (!remaining.contains(candidate)) continue;
+
+      final hasPendingAncestor = remaining.any(
+        (other) =>
+            other != candidate && candidate.startsWith('$other/'),
+      );
+
+      if (!hasPendingAncestor) {
+        next = candidate;
+        break;
+      }
+    }
+
+    if (next == null) {
+      throw StateError('Unable to order selected workspace paths.');
+    }
+
+    ordered.add(next);
+    remaining.remove(next);
+  }
+
+  return ordered;
+}
 
 class WorkspaceFileCreationRecoveryException implements Exception {
   const WorkspaceFileCreationRecoveryException({
@@ -25,6 +62,7 @@ class WorkspaceEditorSession
     implements
         EditorSession,
         EditorSessionFileOperations,
+    EditorSessionBatchFileOperations,
         EditorSessionPathChanges {
   WorkspaceEditorSession({
     required this.workspace,
@@ -360,6 +398,280 @@ class WorkspaceEditorSession
       // Apply successful mappings even if a later item failed.
       _applyPathMappings(result.pathMappings);
       return result;
+    });
+  }
+
+
+  @override
+  Future<EditorFileBatchResult> copyMany(
+    Iterable<String> sourcePaths,
+    String destinationDirectoryPath,
+  ) {
+    return _runFileLifecycleExclusive(() async {
+      _ensureOpen();
+      final operations = _requireFileOperations();
+      final sources = _orderedBatchSources(sourcePaths);
+
+      final destination = destinationDirectoryPath.trim().isEmpty
+          ? ''
+          : normalizeWorkspacePath(destinationDirectoryPath);
+      final completed = <EditorFileEntry>[];
+      final errors = <String, Object>{};
+      final covered = <String>[];
+      var copyNumber = 1;
+
+      if (sources.isEmpty) {
+        return const EditorFileBatchResult();
+      }
+
+      late final Set<String> occupiedNames;
+      try {
+        final destinationEntries =
+            await operations.listDirectory(destination);
+        occupiedNames = destinationEntries
+            .map((entry) => entry.name)
+            .toSet();
+      } catch (error) {
+        for (final source in sources) {
+          errors[source] = error;
+        }
+        return EditorFileBatchResult(
+          errors: Map.unmodifiable(errors),
+        );
+      }
+
+      for (final source in sources) {
+        if (covered.any((parent) => source.startsWith('$parent/'))) {
+          continue;
+        }
+
+        try {
+          final separator = source.lastIndexOf('/');
+          final parent = separator < 0 ? '' : source.substring(0, separator);
+          final sourceEntries = await operations.listDirectory(parent);
+          EditorFileEntry? sourceEntry;
+
+          for (final entry in sourceEntries) {
+            if (entry.path == source) {
+              sourceEntry = entry;
+              break;
+            }
+          }
+
+          if (sourceEntry == null) {
+            throw StateError('Selected entry no longer exists: $source');
+          }
+
+          final originalName = sourceEntry.name;
+          var destinationName = originalName;
+
+          if (occupiedNames.contains(destinationName)) {
+            final dot = originalName.lastIndexOf('.');
+            final extension = !sourceEntry.isDirectory && dot > 0
+                ? originalName.substring(dot)
+                : '';
+            final stem = extension.isEmpty
+                ? originalName
+                : originalName.substring(0, dot);
+
+            do {
+              destinationName =
+                  '${stem}_copy_${copyNumber.toString().padLeft(2, '0')}$extension';
+              copyNumber++;
+            } while (occupiedNames.contains(destinationName));
+
+            final copyWithName = operations is EditorFileCopyWithName
+                ? operations as EditorFileCopyWithName
+                : null;
+
+            if (copyWithName == null) {
+              throw UnsupportedError(
+                'This workspace cannot copy an item with an automatic unique name.',
+              );
+            }
+
+            final copied = await copyWithName.copyAs(
+              source,
+              destination,
+              destinationName,
+            );
+            completed.add(copied);
+            occupiedNames.add(copied.name);
+          } else {
+            final copied = await operations.copy(source, destination);
+            completed.add(copied);
+            occupiedNames.add(copied.name);
+          }
+
+          covered.add(source);
+        } catch (error) {
+          errors[source] = error;
+        }
+      }
+
+      return EditorFileBatchResult(
+        completedEntries: List.unmodifiable(completed),
+        errors: Map.unmodifiable(errors),
+      );
+    });
+  }
+
+  @override
+  Future<EditorFileBatchResult> renameMany(
+    Iterable<String> sourcePaths,
+    String baseName,
+  ) {
+    return _runFileLifecycleExclusive(() async {
+      _ensureOpen();
+      final operations = _requireFileOperations();
+      final normalizedBaseName = baseName.trim();
+      if (normalizedBaseName.isEmpty) {
+        throw ArgumentError.value(baseName, 'baseName');
+      }
+
+      final sources = _orderedBatchSources(sourcePaths);
+      final completed = <EditorFileEntry>[];
+      final mappings = <String, String>{};
+      final errors = <String, Object>{};
+      final covered = <String>[];
+      final occupiedByParent = <String, Set<String>>{};
+      var number = 1;
+
+      for (final source in sources) {
+        if (covered.any((parent) => source.startsWith('$parent/'))) {
+          continue;
+        }
+
+        try {
+          final separator = source.lastIndexOf('/');
+          final parent = separator < 0 ? '' : source.substring(0, separator);
+          final entries = await operations.listDirectory(parent);
+          EditorFileEntry? sourceEntry;
+
+          for (final entry in entries) {
+            if (entry.path == source) {
+              sourceEntry = entry;
+              break;
+            }
+          }
+
+          if (sourceEntry == null) {
+            throw StateError('Selected entry no longer exists: $source');
+          }
+
+          final currentName = sourceEntry.name;
+          final dot = currentName.lastIndexOf('.');
+          final extension = !sourceEntry.isDirectory && dot > 0
+              ? currentName.substring(dot)
+              : '';
+          final occupied = occupiedByParent.putIfAbsent(
+            parent,
+            () => entries.map((entry) => entry.name).toSet(),
+          );
+
+          String candidate;
+          do {
+            candidate =
+                '${normalizedBaseName}_${number.toString().padLeft(2, '0')}$extension';
+            number++;
+          } while (occupied.contains(candidate));
+
+          Map<String, String>? validatedMappings;
+          final renamed = await operations.rename(
+            source,
+            candidate,
+            validatePathMappings: (value) {
+              _validateOpenPathMappings(value);
+              validatedMappings = Map.unmodifiable(value);
+            },
+          );
+
+          final successfulMappings =
+              validatedMappings ?? {source: renamed.path};
+          mappings.addAll(successfulMappings);
+          _applyPathMappings(successfulMappings);
+
+          occupied.add(candidate);
+          completed.add(renamed);
+          covered.add(source);
+        } catch (error) {
+          errors[source] = error;
+        }
+      }
+
+      return EditorFileBatchResult(
+        completedEntries: List.unmodifiable(completed),
+        pathMappings: Map.unmodifiable(mappings),
+        errors: Map.unmodifiable(errors),
+      );
+    });
+  }
+
+  @override
+  Future<EditorFileBatchResult> deleteMany(
+    Iterable<String> sourcePaths,
+  ) {
+    return _runFileLifecycleExclusive(() async {
+      _ensureOpen();
+      final operations = _requireFileOperations();
+      final sources = _orderedBatchSources(sourcePaths);
+      final completed = <EditorFileEntry>[];
+      final deletedUris = <String, String>{};
+      final errors = <String, Object>{};
+      final covered = <String>[];
+
+      for (final source in sources) {
+        if (covered.any((parent) => source.startsWith('$parent/'))) {
+          continue;
+        }
+
+        try {
+          final hasOpenDocuments = openDocuments.documentsByPath.keys.any(
+            (openPath) =>
+                openPath == source || openPath.startsWith('$source/'),
+          );
+          if (hasOpenDocuments) {
+            throw StateError(
+              'Cannot delete an entry while documents inside it are open: $source',
+            );
+          }
+
+          final separator = source.lastIndexOf('/');
+          final parent = separator < 0 ? '' : source.substring(0, separator);
+          final entries = await operations.listDirectory(parent);
+          EditorFileEntry? sourceEntry;
+
+          for (final entry in entries) {
+            if (entry.path == source) {
+              sourceEntry = entry;
+              break;
+            }
+          }
+
+          if (sourceEntry == null) {
+            throw StateError('Selected entry no longer exists: $source');
+          }
+
+          if (operations is EditorFileDeletionWithUri) {
+            final uri = await (operations as EditorFileDeletionWithUri)
+                .deleteAndGetUri(source);
+            deletedUris[source] = uri;
+          } else {
+            await operations.delete(source);
+          }
+
+          completed.add(sourceEntry);
+          covered.add(source);
+        } catch (error) {
+          errors[source] = error;
+        }
+      }
+
+      return EditorFileBatchResult(
+        completedEntries: List.unmodifiable(completed),
+        deletedUris: Map.unmodifiable(deletedUris),
+        errors: Map.unmodifiable(errors),
+      );
     });
   }
 

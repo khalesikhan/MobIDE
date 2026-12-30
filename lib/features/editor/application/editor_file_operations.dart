@@ -58,6 +58,15 @@ abstract interface class EditorFileOperations {
   Future<void> delete(String path);
 }
 
+/// Optional capability for copying an entry with a caller-selected name.
+abstract interface class EditorFileCopyWithName {
+  Future<EditorFileEntry> copyAs(
+    String sourcePath,
+    String destinationDirectoryPath,
+    String destinationName,
+  );
+}
+
 /// Optional capability for deleting an entry while retrieving its exact
 /// backing URI. Implementations must return the URI of the entry they deleted.
 abstract interface class EditorFileDeletionWithUri {
@@ -99,17 +108,53 @@ abstract interface class EditorSessionFileOperations {
   Future<void> delete(String path);
 }
 
+/// Optional batch filesystem capabilities exposed by workspace sessions.
+abstract interface class EditorSessionBatchFileOperations {
+  Future<EditorFileBatchResult> copyMany(
+    Iterable<String> sourcePaths,
+    String destinationDirectoryPath,
+  );
+
+  Future<EditorFileBatchResult> renameMany(
+    Iterable<String> sourcePaths,
+    String baseName,
+  );
+
+  Future<EditorFileBatchResult> deleteMany(
+    Iterable<String> sourcePaths,
+  );
+}
+
+/// Reports successful entries and per-path failures from a batch operation.
+class EditorFileBatchResult {
+  const EditorFileBatchResult({
+    this.completedEntries = const [],
+    this.pathMappings = const {},
+    this.deletedUris = const {},
+    this.errors = const {},
+  });
+
+  final List<EditorFileEntry> completedEntries;
+  final Map<String, String> pathMappings;
+  final Map<String, String> deletedUris;
+  final Map<String, Object> errors;
+
+  bool get isComplete => errors.isEmpty;
+}
+
 /// Reports partial success because a batch move may stop after an error.
 class EditorFileMoveResult {
   const EditorFileMoveResult({
     required this.movedEntries,
     required this.pathMappings,
     this.error,
+    this.errors = const {},
   });
 
   final List<EditorFileEntry> movedEntries;
   final Map<String, String> pathMappings;
   final Object? error;
+  final Map<String, Object> errors;
 
-  bool get isComplete => error == null;
+  bool get isComplete => error == null && errors.isEmpty;
 }

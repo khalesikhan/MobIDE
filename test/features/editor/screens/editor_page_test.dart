@@ -590,7 +590,9 @@ void main() {
       for (final tooltip in actionTooltips) {
         expect(
           actionButton(tooltip).onPressed,
-          tooltip == 'Move' ? isNotNull : isNull,
+          tooltip == 'New file' || tooltip == 'New folder'
+              ? isNull
+              : isNotNull,
           reason: '$tooltip must follow multi-selection action rules.',
         );
       }
@@ -1060,6 +1062,232 @@ void main() {
     expect(browser.multiSelectionMode, isFalse);
     expect(browser.multiSelectedPaths, isEmpty);
   });
+  testWidgets(
+    'preserves a dirty open document during multi-selection Move',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'multi-move-dirty-document-ui-test',
+      );
+
+      await tester.tap(explorerText('lib'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('main.dart'));
+      await tester.pumpAndSettle();
+
+      const dirtyText = 'void main() { print("dirty before multi move"); }';
+      final editorField = find.byType(TextField).first;
+      await tester.enterText(editorField, dirtyText);
+      await tester.pump();
+
+      final originalDocument = session.openDocuments.get('lib/main.dart');
+      expect(originalDocument, isNotNull);
+      expect(session.isDirty('lib/main.dart'), isTrue);
+
+      await tester.tap(find.byTooltip('Select multiple items'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('README.md'));
+      await tester.tap(explorerText('lib'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Move'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('empty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use this folder'));
+      await tester.pumpAndSettle();
+
+      const movedPath = 'empty/lib/main.dart';
+      final movedDocument = session.openDocuments.get(movedPath);
+
+      expect(movedDocument, same(originalDocument));
+      expect(movedDocument?.text, dirtyText);
+      expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+      expect(session.isDirty(movedPath), isTrue);
+      expect(
+        tester.widget<TextField>(find.byType(TextField).first)
+            .controller?.text,
+        dirtyText,
+      );
+
+      await tester.tap(find.byTooltip('Save file'));
+      await tester.pumpAndSettle();
+
+      expect(await session.workspace.readFile(movedPath), dirtyText);
+      expect(session.isDirty(movedPath), isFalse);
+      expect(session.openDocuments.get(movedPath), same(originalDocument));
+    },
+  );
+
+  testWidgets(
+    'copies multiple same-named files with unique names',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'copy-multiple-same-named-files-ui-test',
+      );
+      await session.createFile(
+        'lib',
+        'README.md',
+        content: '# Nested README',
+      );
+
+      await tester.tap(find.byTooltip('Refresh'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('lib'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Select multiple items'));
+      await tester.pumpAndSettle();
+
+      final matchingFiles = explorerText('README.md');
+      expect(matchingFiles, findsNWidgets(2));
+      await tester.tap(matchingFiles.first);
+      await tester.tap(matchingFiles.last);
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Copy'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('empty'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use this folder'));
+      await tester.pumpAndSettle();
+
+      final copiedEntries = await session.listDirectory('empty');
+      final copiedNames = copiedEntries.map((entry) => entry.name).toSet();
+      expect(
+        copiedNames,
+        containsAll(<String>{
+          'README.md',
+          'README_copy_01.md',
+        }),
+      );
+      expect(
+        await session.workspace.readFile('empty/README.md'),
+        '# Workspace',
+      );
+      expect(
+        await session.workspace.readFile('empty/README_copy_01.md'),
+        '# Nested README',
+      );
+
+      final browser = tester.widget<ProjectFileBrowser>(
+        find.byType(ProjectFileBrowser),
+      );
+      expect(browser.multiSelectionMode, isFalse);
+      expect(browser.multiSelectedPaths, isEmpty);
+    },
+  );
+
+
+  testWidgets(
+    'renames multiple selected files and folders with numbered names',
+    (tester) async {
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'rename-multiple-items-ui-test',
+      );
+
+      await tester.tap(find.byTooltip('Select multiple items'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('README.md'));
+      await tester.tap(explorerText('lib'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Rename'));
+      await tester.pumpAndSettle();
+      expect(find.text('Batch rename'), findsOneWidget);
+
+      final nameField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.hintText == 'Base name for selected items',
+      );
+      expect(nameField, findsOneWidget);
+      await tester.enterText(nameField, 'bundle');
+      await tester.tap(find.text('Rename').last);
+      await tester.pumpAndSettle();
+
+      final rootEntries = await session.listDirectory();
+      expect(
+        rootEntries.map((entry) => entry.path),
+        containsAll(<String>{'bundle_01.md', 'bundle_02'}),
+      );
+      expect(
+        rootEntries.map((entry) => entry.path),
+        isNot(contains('README.md')),
+      );
+      expect(
+        rootEntries.map((entry) => entry.path),
+        isNot(contains('lib')),
+      );
+
+      final renamedFolderEntries = await session.listDirectory('bundle_02');
+      expect(
+        renamedFolderEntries.any(
+          (entry) => entry.path == 'bundle_02/main.dart',
+        ),
+        isTrue,
+      );
+
+      final browser = tester.widget<ProjectFileBrowser>(
+        find.byType(ProjectFileBrowser),
+      );
+      expect(browser.multiSelectionMode, isFalse);
+      expect(browser.multiSelectedPaths, isEmpty);
+    },
+  );
+
+  testWidgets(
+    'deletes multiple selected items and reports partial failures',
+    (tester) async {
+      final gateway = _EditorPageWorkspaceGateway()
+        ..failDeleteUri = '${_EditorPageWorkspaceGateway.rootUri}/lib';
+      final session = await _pumpGeneralWorkspaceEditor(
+        tester,
+        'delete-multiple-items-partial-ui-test',
+        gateway: gateway,
+      );
+
+      await tester.tap(find.byTooltip('Select multiple items'));
+      await tester.pumpAndSettle();
+      await tester.tap(explorerText('README.md'));
+      await tester.tap(explorerText('lib'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Delete this item?'), findsOneWidget);
+      await tester.tap(find.text('Delete').last);
+      await tester.pumpAndSettle();
+
+      final rootEntries = await session.listDirectory();
+      expect(
+        rootEntries.any((entry) => entry.path == 'README.md'),
+        isFalse,
+      );
+      expect(
+        rootEntries.any((entry) => entry.path == 'lib'),
+        isTrue,
+      );
+
+      final remainingFolderEntries = await session.listDirectory('lib');
+      expect(
+        remainingFolderEntries.any(
+          (entry) => entry.path == 'lib/main.dart',
+        ),
+        isTrue,
+      );
+      expect(find.byType(SnackBar), findsOneWidget);
+
+      final browser = tester.widget<ProjectFileBrowser>(
+        find.byType(ProjectFileBrowser),
+      );
+      expect(browser.multiSelectionMode, isFalse);
+      expect(browser.multiSelectedPaths, isEmpty);
+    },
+  );
+
   testWidgets('copies a selected file to an Explorer destination',
       (tester) async {
     final session = await _pumpGeneralWorkspaceEditor(
@@ -2205,7 +2433,10 @@ class _EditorPageMemoryPreferences implements SafProjectPreferences {
 }
 
 class _EditorPageWorkspaceGateway
-    implements SafWorkspaceGateway, SafFileManagerGateway {
+    implements
+        SafWorkspaceGateway,
+        SafFileManagerGateway,
+        SafWorkspaceCopyWithNameGateway {
   static const rootUri = 'content://mobide/workspace';
 
   final Map<String, _EditorPageNode> _nodes = {
@@ -2429,18 +2660,33 @@ class _EditorPageWorkspaceGateway
   Future<SafWorkspaceEntry> copy(
     String uri,
     String destinationDirectoryUri,
+  ) {
+    final sourcePath = _pathForUri(uri);
+    return copyAs(
+      uri,
+      destinationDirectoryUri,
+      sourcePath.split('/').last,
+    );
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
   ) async {
     final sourcePath = _pathForUri(uri);
     if (sourcePath == failCopyAtPath) {
       throw StateError('Simulated copy failure for $sourcePath');
     }
+
     final destination = _join(
       _pathForUri(destinationDirectoryUri),
-      sourcePath.split('/').last,
+      destinationName,
     );
     final source = _nodes[sourcePath];
     if (source == null || _nodes.containsKey(destination)) {
-      throw StateError('Cannot copy $sourcePath');
+      throw StateError('Cannot copy $sourcePath as $destinationName');
     }
 
     final subtree = _nodes.entries

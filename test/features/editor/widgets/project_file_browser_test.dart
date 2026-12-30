@@ -835,6 +835,28 @@ void main() {
     );
     expect(selectedNodePaths, isEmpty);
 
+    await tester.tap(
+      find.descendant(
+        of: libRow,
+        matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsNothing);
+    expect(selectedPaths, {'lib'});
+    expect(selectedNodePaths, isEmpty);
+
+    await tester.tap(
+      find.descendant(
+        of: libRow,
+        matching: find.byIcon(Icons.keyboard_arrow_right_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('main.dart'), findsOneWidget);
+    expect(selectedPaths, {'lib'});
+    expect(selectedNodePaths, isEmpty);
+
     await tester.tap(find.text('main.dart'));
     await tester.pumpAndSettle();
     expect(selectedPaths, {'lib', 'lib/main.dart'});

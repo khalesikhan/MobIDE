@@ -96,5 +96,7 @@
   "problemsDockMoveLabel": "MOVE PROBLEMS",
   "problemsDockMoveTooltip": "Drag to move Problems panel",
   "explorerEmptyState": "No files in this project",
-  "explorerUnsupportedFileType": "Unsupported file type"
+  "explorerUnsupportedFileType": "Unsupported file type",
+  "explorerBatchRenameTitle": "Batch rename",
+  "explorerBatchRenameHint": "Base name for selected items"
 }

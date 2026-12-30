@@ -133,6 +133,80 @@ void main() {
     expect(platform.writeCalls, 0);
   });
 
+  test('copies a file using the requested destination name', () async {
+    platform.statResults.addAll({
+      'content://root/screen.dart': _document(
+        uri: 'content://root/screen.dart',
+        name: 'screen.dart',
+        length: 12,
+        mimeType: 'text/x-dart',
+      ),
+      'content://root': _document(
+        uri: 'content://root',
+        name: 'root',
+        length: 0,
+        isDir: true,
+      ),
+    });
+    platform.writeResult = _document(
+      uri: 'content://root/screen_copy_01.dart',
+      name: 'screen_copy_01.dart',
+      length: 12,
+      mimeType: 'text/x-dart',
+    );
+
+    final copied = await gateway.copyAs(
+      'content://root/screen.dart',
+      'content://root',
+      'screen_copy_01.dart',
+    );
+
+    expect(platform.readUri, 'content://root/screen.dart');
+    expect(platform.readCalls, 1);
+    expect(platform.writtenBytes, [1, 2, 3]);
+    expect(platform.writeCalls, 1);
+    expect(platform.writeDirectory, 'content://root');
+    expect(platform.writeName, 'screen_copy_01.dart');
+    expect(platform.writeMime, 'text/x-dart');
+    expect(platform.writeOverwrite, isFalse);
+    expect(copied.name, 'screen_copy_01.dart');
+    expect(copied.relativePath, 'screen_copy_01.dart');
+    expect(platform.deletedUris, isEmpty);
+  });
+
+  test('does not overwrite an existing custom copy destination', () async {
+    platform.statResults.addAll({
+      'content://root/screen.dart': _document(
+        uri: 'content://root/screen.dart',
+        name: 'screen.dart',
+        length: 12,
+        mimeType: 'text/x-dart',
+      ),
+      'content://root': _document(
+        uri: 'content://root',
+        name: 'root',
+        length: 0,
+        isDir: true,
+      ),
+    });
+    platform.existingChild = _document(
+      uri: 'content://root/screen_copy_01.dart',
+      name: 'screen_copy_01.dart',
+      length: 12,
+    );
+
+    await expectLater(
+      gateway.copyAs(
+        'content://root/screen.dart',
+        'content://root',
+        'screen_copy_01.dart',
+      ),
+      throwsStateError,
+    );
+
+    expect(platform.writeCalls, 0);
+  });
+
   test('deletes a provider-renamed file', () async {
     platform.writeResult = _document(
       uri: 'content://root/template (1).zip',
@@ -332,8 +406,11 @@ class _FakeSafPlatform extends SafPlatform {
   Object? deleteError;
   Object? statError;
   SafDocumentFile? statResult;
+  final Map<String, SafDocumentFile> statResults = {};
   bool statReturnsNull = false;
 
+  int readCalls = 0;
+  String? readUri;
   int writeCalls = 0;
   String? writeDirectory;
   String? writeName;
@@ -357,6 +434,17 @@ class _FakeSafPlatform extends SafPlatform {
     List<String> names,
   ) async {
     return existingChild;
+  }
+
+  @override
+  Future<Stream<Uint8List>> readFileStream(
+    String uri, {
+    int? start,
+    int bufferSize = 4194304,
+  }) async {
+    readCalls++;
+    readUri = uri;
+    return Stream.value(Uint8List.fromList([1, 2, 3]));
   }
 
   @override
@@ -391,6 +479,8 @@ class _FakeSafPlatform extends SafPlatform {
     if (statReturnsNull) {
       return null;
     }
+    final mappedResult = statResults[uri];
+    if (mappedResult != null) return mappedResult;
     final result = statResult ?? writeResult;
     return uri == result.uri ? result : null;
   }

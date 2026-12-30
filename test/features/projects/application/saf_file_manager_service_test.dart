@@ -223,6 +223,50 @@ void main() {
     expect(gateway.files['assets/README.md'], '# MobIDE');
   });
 
+  test('copies files with a custom name without changing the source', () async {
+    final copied = await service.copyAs(
+      'README.md',
+      'assets',
+      'GUIDE_copy_01.md',
+    );
+
+    expect(copied.name, 'GUIDE_copy_01.md');
+    expect(copied.relativePath, 'assets/GUIDE_copy_01.md');
+    expect(gateway.files['README.md'], '# MobIDE');
+    expect(gateway.files['assets/GUIDE_copy_01.md'], '# MobIDE');
+  });
+
+  test('rejects an existing custom copy name without overwriting it', () async {
+    await expectLater(
+      service.copyAs('README.md', '', 'lib'),
+      throwsStateError,
+    );
+
+    expect(gateway.files['README.md'], '# MobIDE');
+    expect(gateway.directories, contains('lib'));
+  });
+
+  test('copies directories recursively with a custom name', () async {
+    final copied = await service.copyAs(
+      'lib',
+      'assets',
+      'lib_copy_01',
+    );
+
+    expect(copied.relativePath, 'assets/lib_copy_01');
+    expect(gateway.directories, contains('assets/lib_copy_01'));
+    expect(
+      gateway.files['assets/lib_copy_01/main.dart'],
+      'void main() {}',
+    );
+    expect(
+      gateway.files['assets/lib_copy_01/src/editor.dart'],
+      'class Editor {}',
+    );
+    expect(gateway.directories, contains('lib'));
+    expect(gateway.files['lib/main.dart'], 'void main() {}');
+  });
+
   test('moves files into another directory', () async {
     final moved = await service.move('README.md', 'assets');
 
@@ -397,6 +441,8 @@ void main() {
 
     expect(result.isComplete, isFalse);
     expect(result.error, isA<StateError>());
+    expect(result.errors.keys, contains('lib/main.dart'));
+    expect(result.errors['lib/main.dart'], isA<StateError>());
     expect(result.movedEntries, hasLength(1));
     expect(result.movedEntries.single.relativePath, 'assets/README.md');
     expect(result.pathMappings, {
@@ -405,6 +451,60 @@ void main() {
     expect(gateway.files['assets/README.md'], '# MobIDE');
     expect(gateway.files.containsKey('README.md'), isFalse);
     expect(gateway.files['lib/main.dart'], 'void main() {}');
+  });
+
+  test('continues moving unique items after a destination name collision',
+      () async {
+    gateway = _FakeSafFileManagerGateway(
+      files: {
+        'README.md': '# source',
+        'lib/main.dart': 'void main() {}',
+        'assets/README.md': '# existing',
+      },
+      directories: {'lib', 'assets'},
+    );
+    service = SafFileManagerService(
+      rootUri: _FakeSafFileManagerGateway.rootUri,
+      gateway: gateway,
+    );
+
+    final result = await service.moveMany(
+      ['README.md', 'lib/main.dart'],
+      'assets',
+    );
+
+    expect(result.isComplete, isFalse);
+    expect(result.errors.keys, ['README.md']);
+    expect(result.movedEntries.map((entry) => entry.relativePath),
+        ['assets/main.dart']);
+    expect(gateway.files['assets/README.md'], '# existing');
+    expect(gateway.files['assets/main.dart'], 'void main() {}');
+    expect(gateway.files['README.md'], '# source');
+    expect(gateway.files.containsKey('lib/main.dart'), isFalse);
+  });
+
+  test('continues moving a selected child when its parent move fails',
+      () async {
+    gateway.failCopyAtPath = 'lib';
+
+    final result = await service.moveMany(
+      ['lib', 'lib/main.dart'],
+      'assets',
+    );
+
+    expect(result.isComplete, isFalse);
+    expect(result.errors.keys, contains('lib'));
+    expect(result.errors['lib'], isA<StateError>());
+    expect(
+      result.movedEntries.map((entry) => entry.relativePath),
+      ['assets/main.dart'],
+    );
+    expect(result.pathMappings, {
+      'lib/main.dart': 'assets/main.dart',
+    });
+    expect(gateway.directories, contains('lib'));
+    expect(gateway.files.containsKey('lib/main.dart'), isFalse);
+    expect(gateway.files['assets/main.dart'], 'void main() {}');
   });
 
   test('deletes directories recursively', () async {
@@ -494,7 +594,8 @@ void main() {
   });
 }
 
-class _FakeSafFileManagerGateway implements SafFileManagerGateway {
+class _FakeSafFileManagerGateway
+    implements SafFileManagerGateway, SafWorkspaceCopyWithNameGateway {
   _FakeSafFileManagerGateway({
     Map<String, String> files = const {},
     Set<String> directories = const {},
@@ -750,6 +851,34 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
     _requireAvailable(destination);
     _copySubtree(source, destination);
     _nodes[destination]!.name = actualName;
+
+    return _entry(destination);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
+  ) async {
+    final source = _pathFor(uri);
+    final destinationDirectory = _pathFor(destinationDirectoryUri);
+
+    if (source == failCopyAtPath) {
+      throw StateError('Simulated copy failure: $source');
+    }
+
+    _requireDirectory(destinationDirectory);
+    final sourceNode = _nodes[source];
+    if (sourceNode == null) throw StateError('Missing item: $source');
+
+    final destination = destinationDirectory.isEmpty
+        ? destinationName
+        : '$destinationDirectory/$destinationName';
+
+    _requireAvailable(destination);
+    _copySubtree(source, destination);
+    _nodes[destination]!.name = destinationName;
 
     return _entry(destination);
   }

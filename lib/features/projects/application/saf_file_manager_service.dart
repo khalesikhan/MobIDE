@@ -338,6 +338,45 @@ class SafFileManagerService {
     );
   }
 
+  Future<SafWorkspaceEntry> copyAs(
+    String sourcePath,
+    String destinationDirectoryPath,
+    String destinationName,
+  ) async {
+    final sourcePathNormalized = normalizeWorkspacePath(sourcePath);
+    final destinationPath =
+        _normalizeDirectoryPath(destinationDirectoryPath);
+    final validName = _validateName(destinationName);
+    final source = await _resolve(sourcePathNormalized);
+
+    _preventCopyOrMoveIntoDescendant(
+      source,
+      sourcePathNormalized,
+      destinationPath,
+    );
+
+    final destinationUri =
+        await _resolveDirectoryUri(destinationPath);
+    await _ensureNameAvailable(destinationUri, validName);
+
+    final gateway = _gateway;
+    if (gateway is! SafWorkspaceCopyWithNameGateway) {
+      throw UnsupportedError(
+        'This workspace does not support copying with a custom name.',
+      );
+    }
+
+    final copied = await gateway.copyAs(
+      source.uri,
+      destinationUri,
+      validName,
+    );
+    return _withRelativePath(
+      copied,
+      _join(destinationPath, copied.name),
+    );
+  }
+
   Future<Map<String, String>> _collectPathMappings(
     SafWorkspaceEntry source,
     String sourcePath,
@@ -455,66 +494,99 @@ class SafFileManagerService {
   Future<SafFileManagerMoveResult> moveMany(
     Iterable<String> sourcePaths,
     String destinationDirectoryPath, {
-    void Function(Map<String, String> pathMappings)?
-        validatePathMappings,
+    void Function(Map<String, String> pathMappings)? validatePathMappings,
   }) async {
     final destination =
         _normalizeDirectoryPath(destinationDirectoryPath);
     final destinationUri = await _resolveDirectoryUri(destination);
 
-    final normalizedSources = <String>{};
+    final sources = <String>[];
+    final seen = <String>{};
     for (final path in sourcePaths) {
       final normalized = normalizeWorkspacePath(path);
-      if (!normalizedSources.add(normalized)) {
+      if (!seen.add(normalized)) {
         throw ArgumentError('Duplicate source path: $normalized');
       }
+      sources.add(normalized);
     }
 
-    final resolved = <String, SafWorkspaceEntry>{};
-    for (final path in normalizedSources) {
-      resolved[path] = await _resolve(path);
-    }
+    final remaining = <String>{...sources};
+    final orderedSources = <String>[];
 
-    final topLevelSources = normalizedSources.where((path) {
-      return !normalizedSources.any(
-        (other) => other != path && path.startsWith('$other/'),
-      );
-    }).toList()
-      ..sort();
-
-    final planned = <String, SafWorkspaceEntry>{};
-    final targetNames = <String>{};
-
-    for (final path in topLevelSources) {
-      final source = resolved[path]!;
-      _preventCopyOrMoveIntoDescendant(source, path, destination);
-
-      final segments = path.split('/');
-      final sourceName = segments.removeLast();
-      final sourceParent = segments.join('/');
-
-      if (sourceParent == destination) continue;
-
-      if (!targetNames.add(sourceName)) {
-        throw StateError(
-          'Multiple selected items have the same destination name: $sourceName',
+    while (remaining.isNotEmpty) {
+      String? next;
+      for (final candidate in sources) {
+        if (!remaining.contains(candidate)) continue;
+        final hasPendingAncestor = remaining.any(
+          (other) =>
+              other != candidate && candidate.startsWith('$other/'),
         );
+        if (!hasPendingAncestor) {
+          next = candidate;
+          break;
+        }
       }
 
-      await _ensureNameAvailable(destinationUri, sourceName);
-      planned[path] = source;
+      if (next == null) {
+        throw StateError('Unable to order selected workspace paths.');
+      }
+
+      orderedSources.add(next);
+      remaining.remove(next);
     }
 
     final movedEntries = <SafWorkspaceEntry>[];
     final pathMappings = <String, String>{};
+    final errors = <String, Object>{};
+    final coveredPaths = <String>[];
+    final targetNames = <String>{};
+    final occupiedNames = <String>{};
 
-    for (final item in planned.entries) {
+    try {
+      final children = await _gateway.listChildren(destinationUri);
+      occupiedNames.addAll(children.map((entry) => entry.name));
+    } catch (error) {
+      for (final path in orderedSources) {
+        errors[path] = error;
+      }
+      return SafFileManagerMoveResult(
+        movedEntries: List.unmodifiable(movedEntries),
+        pathMappings: Map.unmodifiable(pathMappings),
+        error: error,
+        errors: Map.unmodifiable(errors),
+      );
+    }
+
+    for (final path in orderedSources) {
+      if (coveredPaths.any((parent) => path.startsWith('$parent/'))) {
+        continue;
+      }
+
+      String? reservedTargetName;
       try {
-        Map<String, String> validatedMappings = const {};
+        final source = await _resolve(path);
+        _preventCopyOrMoveIntoDescendant(source, path, destination);
 
+        final segments = path.split('/');
+        final sourceName = segments.removeLast();
+        final sourceParent = segments.join('/');
+
+        if (sourceParent == destination) continue;
+
+        if (occupiedNames.contains(sourceName) ||
+            targetNames.contains(sourceName)) {
+          throw StateError(
+            'An item with this name already exists in the destination: '
+            '$sourceName',
+          );
+        }
+        targetNames.add(sourceName);
+        reservedTargetName = sourceName;
+
+        Map<String, String> validatedMappings = const {};
         final moved = await _copyValidateDelete(
-          source: item.value,
-          sourcePath: item.key,
+          source: source,
+          sourcePath: path,
           destinationUri: destinationUri,
           destinationPath: destination,
           validatePathMappings: (mappings) {
@@ -525,18 +597,20 @@ class SafFileManagerService {
 
         movedEntries.add(moved);
         pathMappings.addAll(validatedMappings);
+        occupiedNames.add(moved.name);
+        if (source.isDirectory) {
+          coveredPaths.add(path);
+        }
       } catch (error) {
-        return SafFileManagerMoveResult(
-          movedEntries: List.unmodifiable(movedEntries),
-          pathMappings: Map.unmodifiable(pathMappings),
-          error: error,
-        );
+        errors[path] = error;
       }
     }
 
     return SafFileManagerMoveResult(
       movedEntries: List.unmodifiable(movedEntries),
       pathMappings: Map.unmodifiable(pathMappings),
+      error: errors.isEmpty ? null : errors.values.first,
+      errors: Map.unmodifiable(errors),
     );
   }
 

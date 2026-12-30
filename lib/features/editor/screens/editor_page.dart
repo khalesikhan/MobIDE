@@ -919,56 +919,97 @@ class _EditorPageState extends State<EditorPage> {
   }
 
   Future<void> _renameExplorerItem() async {
-  final session = _session;
-  final selectedPath = _selectedExplorerPath;
-  final selectedIsDirectory = _selectedExplorerIsDirectory;
+    final session = _session;
+    final selectedPath = _selectedExplorerPath;
+    final selectedIsDirectory = _selectedExplorerIsDirectory;
+    final isBatch = _multiSelectionMode;
+    final sourcePaths = isBatch
+        ? _multiSelectedExplorerPaths.toList(growable: false)
+        : selectedPath == null
+            ? const <String>[]
+            : [selectedPath];
 
-  final fileOperations = _fileOperationsFor(session);
-  if (fileOperations == null ||
-      selectedPath == null ||
-      selectedIsDirectory == null) {
-    return;
-  }
+    if (sourcePaths.isEmpty) return;
 
-  final l10n = AppLocalizations.of(context)!;
-  final newName = await _showExplorerNameDialog(
-    title: l10n.fileActionRename,
-    hint: l10n.fileActionNameHint,
-    cancelLabel: l10n.cancel,
-    confirmLabel: l10n.fileActionRename,
-    initialValue: selectedPath.split('/').last,
-  );
+    final fileOperations = _fileOperationsFor(session);
+    if (fileOperations == null) return;
+    if (isBatch && session is! EditorSessionBatchFileOperations) return;
+    if (!isBatch && selectedIsDirectory == null) return;
 
-  if (!mounted || newName == null || newName.isEmpty) return;
-
-  try {
-    final renamed = await fileOperations.rename(selectedPath, newName);
-    if (!mounted) return;
-
-    setState(() {
-      _selectedExplorerPath = renamed.path;
-      _selectedExplorerIsDirectory = selectedIsDirectory;
-    });
-    await _refreshProjectFiles();
-  } catch (error) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(error.toString())),
+    final l10n = AppLocalizations.of(context)!;
+    final newName = await _showExplorerNameDialog(
+      title: isBatch ? l10n.explorerBatchRenameTitle : l10n.fileActionRename,
+      hint: isBatch ? l10n.explorerBatchRenameHint : l10n.fileActionNameHint,
+      cancelLabel: l10n.cancel,
+      confirmLabel: l10n.fileActionRename,
+      initialValue: isBatch ? '' : selectedPath!.split('/').last,
     );
+
+    if (!mounted || newName == null || newName.trim().isEmpty) return;
+
+    try {
+      if (isBatch) {
+        final result = await (session as EditorSessionBatchFileOperations)
+            .renameMany(sourcePaths, newName.trim());
+        if (!mounted) return;
+
+        setState(() {
+          _multiSelectionMode = false;
+          _multiSelectedExplorerPaths.clear();
+
+          if (result.completedEntries.isNotEmpty) {
+            final lastRenamed = result.completedEntries.last;
+            _selectedExplorerPath = lastRenamed.path;
+            _selectedExplorerIsDirectory = lastRenamed.isDirectory;
+          } else {
+            _selectedExplorerPath = null;
+            _selectedExplorerIsDirectory = null;
+          }
+        });
+
+        await _refreshProjectFiles();
+        if (!mounted || result.errors.isEmpty) return;
+
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(result.errors.values.first.toString())),
+          );
+        return;
+      }
+
+      final renamed = await fileOperations.rename(selectedPath!, newName);
+      if (!mounted) return;
+
+      setState(() {
+        _selectedExplorerPath = renamed.path;
+        _selectedExplorerIsDirectory = selectedIsDirectory;
+      });
+      await _refreshProjectFiles();
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(error.toString())),
+        );
+    }
   }
-}
 
 Future<void> _deleteExplorerItem() async {
   final session = _session;
-  final selectedPath = _selectedExplorerPath;
-  final selectedIsDirectory = _selectedExplorerIsDirectory;
+  final isBatch = _multiSelectionMode;
+  final sourcePaths = isBatch
+      ? _multiSelectedExplorerPaths.toList(growable: false)
+      : _selectedExplorerPath == null
+          ? const <String>[]
+          : [_selectedExplorerPath!];
+
+  if (sourcePaths.isEmpty) return;
 
   final fileOperations = _fileOperationsFor(session);
-  if (fileOperations == null ||
-      selectedPath == null ||
-      selectedIsDirectory == null) {
-    return;
-  }
+  if (!isBatch && fileOperations == null) return;
+  if (isBatch && session is! EditorSessionBatchFileOperations) return;
 
   final l10n = AppLocalizations.of(context)!;
   final confirmed = await showDialog<bool>(
@@ -992,15 +1033,61 @@ Future<void> _deleteExplorerItem() async {
   if (!mounted || confirmed != true) return;
 
   try {
+    if (isBatch) {
+      final result = await (session as EditorSessionBatchFileOperations)
+          .deleteMany(sourcePaths);
+      if (!mounted) return;
+
+      final controller = widget.workspaceController;
+      if (controller != null) {
+        for (final entry in result.completedEntries) {
+          if (!entry.isDirectory) continue;
+          final deletedUri = result.deletedUris[entry.path];
+          if (deletedUri == null) continue;
+
+          final isRememberedProject = controller.recentProjects.any(
+            (record) => record.uri == deletedUri,
+          );
+          if (isRememberedProject) {
+            try {
+              await controller.removeRecentProject(deletedUri);
+            } catch (_) {
+              // Deletion succeeded; Recent cleanup is a separate step.
+            }
+          }
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _multiSelectionMode = false;
+        _multiSelectedExplorerPaths.clear();
+        _selectedExplorerPath = null;
+        _selectedExplorerIsDirectory = null;
+      });
+      await _refreshProjectFiles();
+
+      if (!mounted || result.errors.isEmpty) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(content: Text(result.errors.values.first.toString())),
+        );
+      return;
+    }
+
+    final selectedPath = sourcePaths.single;
+    final selectedIsDirectory = _selectedExplorerIsDirectory;
+    if (selectedIsDirectory == null) return;
+
     String? deletedUri;
     if (selectedIsDirectory && session is WorkspaceEditorSession) {
       deletedUri = await session.deleteAndGetUri(selectedPath);
     } else {
-      await fileOperations.delete(selectedPath);
+      await fileOperations!.delete(selectedPath);
     }
 
     if (!mounted) return;
-
     if (deletedUri != null) {
       final controller = widget.workspaceController;
       final isRememberedProject = controller?.recentProjects.any(
@@ -1055,12 +1142,17 @@ void _handleExplorerAction(String action) {
     }
 
     if (action == 'copy') {
-      final sourcePath = _selectedExplorerPath;
-      if (sourcePath == null || _multiSelectionMode) return;
+      final sourcePaths = _multiSelectionMode
+          ? _multiSelectedExplorerPaths.toList(growable: false)
+          : _selectedExplorerPath == null
+              ? const <String>[]
+              : [_selectedExplorerPath!];
+
+      if (sourcePaths.isEmpty) return;
 
       setState(() {
         _pendingDestinationAction = action;
-        _pendingMoveSourcePaths = const [];
+        _pendingMoveSourcePaths = sourcePaths;
         _destinationPath = null;
       });
       return;
@@ -1137,6 +1229,7 @@ void _handleExplorerAction(String action) {
     final sourceIsDirectory = _selectedExplorerIsDirectory;
     final sourcePaths = _pendingMoveSourcePaths;
     final isMultiMove = action == 'move' && _multiSelectionMode;
+    final isMultiCopy = action == 'copy' && _multiSelectionMode;
     final destinationPath = _destinationPath;
     final session = _session;
 
@@ -1226,6 +1319,52 @@ void _handleExplorerAction(String action) {
     final fileOperations = _fileOperationsFor(session);
     if (fileOperations == null) return;
 
+    if (isMultiCopy) {
+      if (sourcePaths.isEmpty ||
+          session is! EditorSessionBatchFileOperations) {
+        return;
+      }
+
+      try {
+        final result = await session.copyMany(sourcePaths, destinationPath);
+        if (!mounted) return;
+
+        setState(() {
+          _pendingDestinationAction = null;
+          _pendingMoveSourcePaths = const [];
+          _destinationPath = null;
+          _multiSelectionMode = false;
+          _multiSelectedExplorerPaths.clear();
+
+          if (result.completedEntries.isNotEmpty) {
+            final lastCopied = result.completedEntries.last;
+            _selectedExplorerPath = lastCopied.path;
+            _selectedExplorerIsDirectory = lastCopied.isDirectory;
+          } else {
+            _selectedExplorerPath = null;
+            _selectedExplorerIsDirectory = null;
+          }
+        });
+
+        await _refreshProjectFiles();
+        if (!mounted || result.errors.isEmpty) return;
+
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(result.errors.values.first.toString())),
+          );
+      } catch (error) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(error.toString())),
+          );
+      }
+      return;
+    }
+
     if (isMultiMove) {
       if (sourcePaths.isEmpty) return;
 
@@ -1251,12 +1390,15 @@ void _handleExplorerAction(String action) {
         });
 
         await _refreshProjectFiles();
-        if (!mounted || result.error == null) return;
+        final moveError = result.errors.isNotEmpty
+            ? result.errors.values.first
+            : result.error;
+        if (!mounted || moveError == null) return;
 
         ScaffoldMessenger.of(context)
           ..hideCurrentSnackBar()
           ..showSnackBar(
-            SnackBar(content: Text(result.error.toString())),
+            SnackBar(content: Text(moveError.toString())),
           );
       } catch (error) {
         if (!mounted) return;
@@ -1409,14 +1551,14 @@ void _handleExplorerAction(String action) {
                 ),
                 IconButton(
                   tooltip: l10n.fileActionRename,
-                  onPressed: canRunSingleFileAction
+                  onPressed: canRunMoveAction
                     ? () => _handleExplorerAction('rename')
                     : null,
                   icon: const Icon(Icons.drive_file_rename_outline),
                 ),
                 IconButton(
                   tooltip: l10n.fileActionCopy,
-                  onPressed: canRunSingleFileAction
+                  onPressed: canRunMoveAction
                     ? () => _handleExplorerAction('copy')
                     : null,
                   icon: const Icon(Icons.copy_outlined),
@@ -1430,7 +1572,7 @@ void _handleExplorerAction(String action) {
                 ),
                 IconButton(
                   tooltip: l10n.fileActionDelete,
-                  onPressed: canRunSingleFileAction
+                  onPressed: canRunMoveAction
                     ? () => _handleExplorerAction('delete')
                     : null,
                   icon: const Icon(Icons.delete_outline_rounded, color: _accentColor),

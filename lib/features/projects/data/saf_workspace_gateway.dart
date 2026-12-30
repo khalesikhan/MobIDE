@@ -100,6 +100,14 @@ abstract interface class SafFileManagerGateway {
   );
 }
 
+abstract interface class SafWorkspaceCopyWithNameGateway {
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
+  );
+}
+
 class SafGatewayRecoveryException implements Exception {
   const SafGatewayRecoveryException({
     required this.operation,
@@ -125,7 +133,7 @@ typedef SafExclusiveDirectoryCreator = Future<String> Function({
 });
 
 class PluginSafWorkspaceGateway
-    implements SafWorkspaceGateway, SafFileManagerGateway {
+    implements SafWorkspaceGateway, SafFileManagerGateway, SafWorkspaceCopyWithNameGateway {
   PluginSafWorkspaceGateway({
     Saf? saf,
     SafExclusiveDirectoryCreator? createExclusiveDirectory,
@@ -415,16 +423,18 @@ class PluginSafWorkspaceGateway
 
   Future<SafDocumentFile> _copySafDocument(
     SafDocumentFile source,
-    String destinationDirectoryUri,
-  ) async {
+    String destinationDirectoryUri, {
+    String? destinationName,
+  }) async {
+    final targetName = destinationName ?? source.name;
     final existing = await _saf.child(
       destinationDirectoryUri,
-      [source.name],
+      [targetName],
     );
 
     if (existing != null) {
       throw StateError(
-        'An item with this name already exists: ${source.name}',
+        'An item with this name already exists: $targetName',
       );
     }
 
@@ -432,7 +442,7 @@ class PluginSafWorkspaceGateway
       final stream = await _saf.readFileStream(source.uri);
       return _saf.writeFileStream(
         destinationDirectoryUri,
-        source.name,
+        targetName,
         source.mimeType ?? 'application/octet-stream',
         stream,
         overwrite: false,
@@ -461,7 +471,7 @@ class PluginSafWorkspaceGateway
       }
 
       // Publish the directory only after every descendant was copied.
-      return await _saf.rename(temporaryUri, source.name);
+      return await _saf.rename(temporaryUri, targetName);
     } catch (error, stackTrace) {
       try {
         await _saf.delete(temporaryUri);
@@ -500,6 +510,32 @@ class PluginSafWorkspaceGateway
       destinationDirectoryUri,
     );
 
+    return _mapDocument(copied, relativePath: copied.name);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
+  ) async {
+    final source = await _saf.stat(uri);
+    if (source == null) {
+      throw StateError('Source item does not exist: $uri');
+    }
+
+    final destination = await _saf.stat(destinationDirectoryUri);
+    if (destination == null || !destination.isDir) {
+      throw StateError(
+        'Copy destination is not a directory: $destinationDirectoryUri',
+      );
+    }
+
+    final copied = await _copySafDocument(
+      source,
+      destinationDirectoryUri,
+      destinationName: destinationName,
+    );
     return _mapDocument(copied, relativePath: copied.name);
   }
 

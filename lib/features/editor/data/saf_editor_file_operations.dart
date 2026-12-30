@@ -4,7 +4,10 @@ import '../../projects/data/saf_workspace_gateway.dart';
 
 /// Adapts the SAF file manager to the editor's filesystem contract.
 class SafEditorFileOperations
-    implements EditorFileOperations, EditorFileDeletionWithUri {
+    implements
+        EditorFileOperations,
+        EditorFileDeletionWithUri,
+        EditorFileCopyWithName {
   const SafEditorFileOperations(this._fileManager);
 
   final SafFileManagerService _fileManager;
@@ -71,6 +74,21 @@ class SafEditorFileOperations
   }
 
   @override
+  Future<EditorFileEntry> copyAs(
+    String sourcePath,
+    String destinationDirectoryPath,
+    String destinationName,
+  ) async {
+    return _convert(
+      await _fileManager.copyAs(
+        sourcePath,
+        destinationDirectoryPath,
+        destinationName,
+      ),
+    );
+  }
+
+  @override
   Future<EditorFileEntry> move(
     String sourcePath,
     String destinationDirectoryPath, {
@@ -103,6 +121,7 @@ class SafEditorFileOperations
       ),
       pathMappings: Map<String, String>.unmodifiable(result.pathMappings),
       error: result.error,
+      errors: Map<String, Object>.unmodifiable(result.errors),
     );
   }
 
