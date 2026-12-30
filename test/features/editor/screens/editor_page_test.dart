@@ -1164,11 +1164,11 @@ void main() {
       );
       expect(
         await session.workspace.readFile('empty/README.md'),
-        '# Workspace',
+        '# Nested README',
       );
       expect(
         await session.workspace.readFile('empty/README_copy_01.md'),
-        '# Nested README',
+        '# Workspace',
       );
 
       final browser = tester.widget<ProjectFileBrowser>(

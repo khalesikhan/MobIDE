@@ -569,12 +569,13 @@ class WorkspaceEditorSession
             () => entries.map((entry) => entry.name).toSet(),
           );
 
-          String candidate;
-          do {
+          late String candidate;
+          while (true) {
             candidate =
                 '${normalizedBaseName}_${number.toString().padLeft(2, '0')}$extension';
+            if (!occupied.contains(candidate)) break;
             number++;
-          } while (occupied.contains(candidate));
+          }
 
           Map<String, String>? validatedMappings;
           final renamed = await operations.rename(
@@ -594,6 +595,7 @@ class WorkspaceEditorSession
           occupied.add(candidate);
           completed.add(renamed);
           covered.add(source);
+          number++;
         } catch (error) {
           errors[source] = error;
         }

@@ -398,7 +398,8 @@ void main() {
     );
 
     expect(fileOperations.createdFilePaths, ['new.dart']);
-    expect(fileOperations.deletedPaths, ['new.dart']);
+    expect(fileOperations.operationOrder, ['delete:new.dart']);
+    expect(fileOperations.deletedPaths, isEmpty);
   });
 
   test('copyMany returns an error for every source when destination listing fails', () async {
@@ -446,7 +447,13 @@ void main() {
         name: 'project',
         isDirectory: true,
       ),
+      EditorFileEntry(
+        path: 'backup',
+        name: 'backup',
+        isDirectory: true,
+      ),
     ];
+    fileOperations.directoryEntriesByPath['backup'] = [];
     fileOperations.directoryEntriesByPath['project'] = [
       EditorFileEntry(
         path: 'project/lib',
@@ -464,7 +471,7 @@ void main() {
 
     final result = await session.copyMany(
       ['project/lib/main.dart', 'project'],
-      '',
+      'backup',
     );
 
     expect(result.isComplete, isTrue);
