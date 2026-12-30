@@ -1326,7 +1326,11 @@ void _handleExplorerAction(String action) {
       }
 
       try {
-        final result = await session.copyMany(sourcePaths, destinationPath);
+        final batchOperations = session as EditorSessionBatchFileOperations;
+        final result = await batchOperations.copyMany(
+          sourcePaths,
+          destinationPath,
+        );
         if (!mounted) return;
 
         setState(() {
@@ -1463,10 +1467,6 @@ void _handleExplorerAction(String action) {
     final EditorSessionFileOperations? fileOperations =
         _fileOperationsFor(session);
     final isSelectingDestination = _pendingDestinationAction != null;
-    final canRunSingleFileAction = fileOperations != null &&
-        _selectedExplorerPath != null &&
-        !_multiSelectionMode &&
-        !isSelectingDestination;
     final canCreateExplorerItem = fileOperations != null &&
         !_multiSelectionMode &&
         !isSelectingDestination;

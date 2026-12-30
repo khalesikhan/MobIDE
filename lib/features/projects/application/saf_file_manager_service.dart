@@ -24,13 +24,15 @@ class SafFileManagerMoveResult {
     required this.movedEntries,
     required this.pathMappings,
     this.error,
+    this.errors = const {},
   });
 
   final List<SafWorkspaceEntry> movedEntries;
   final Map<String, String> pathMappings;
   final Object? error;
+  final Map<String, Object> errors;
 
-  bool get isComplete => error == null;
+  bool get isComplete => error == null && errors.isEmpty;
 }
 
 class SafFileManagerService {
@@ -366,7 +368,8 @@ class SafFileManagerService {
       );
     }
 
-    final copied = await gateway.copyAs(
+    final copyGateway = gateway as SafWorkspaceCopyWithNameGateway;
+    final copied = await copyGateway.copyAs(
       source.uri,
       destinationUri,
       validName,
@@ -598,10 +601,14 @@ class SafFileManagerService {
         movedEntries.add(moved);
         pathMappings.addAll(validatedMappings);
         occupiedNames.add(moved.name);
+        reservedTargetName = null;
         if (source.isDirectory) {
           coveredPaths.add(path);
         }
       } catch (error) {
+        if (reservedTargetName != null) {
+          targetNames.remove(reservedTargetName);
+        }
         errors[path] = error;
       }
     }
