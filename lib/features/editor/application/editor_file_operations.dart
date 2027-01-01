@@ -1,3 +1,5 @@
+import 'package:mobide_editor_engine/mobide_editor_engine.dart';
+
 /// A filesystem entry exposed to the editor without SAF-specific details.
 class EditorFileEntry {
   const EditorFileEntry({
@@ -106,6 +108,30 @@ abstract interface class EditorSessionFileOperations {
   );
 
   Future<void> delete(String path);
+}
+
+/// Indicates whether the session has an attached filesystem adapter.
+/// Optional display name for the workspace root in the Explorer.
+abstract interface class EditorSessionDisplayName {
+  String get workspaceDisplayName;
+}
+
+abstract interface class EditorSessionFileOperationsAvailability {
+  bool get hasFileOperations;
+}
+
+/// Optional capability for saving a scratch document into a workspace.
+abstract interface class EditorSessionSaveAs {
+  Future<EditorFileEntry> createFileFromDocument(
+    String parentPath,
+    String name,
+    EditorDocument document,
+  );
+}
+
+/// Optional capability for deleting an entry and retrieving its backing URI.
+abstract interface class EditorSessionFileDeletionWithUri {
+  Future<String?> deleteAndGetUri(String path);
 }
 
 /// Optional batch filesystem capabilities exposed by workspace sessions.

@@ -200,8 +200,11 @@ class SafProjectController extends ChangeNotifier {
 
       final fileManager =
           _repository.createWorkspaceFileManager(workspace.rootPath);
+      final displayName =
+          await _repository.getWorkspaceDisplayName(workspace.rootPath);
       return WorkspaceEditorSession(
         workspace: workspace,
+        workspaceDisplayName: displayName ?? '',
         fileOperations: fileManager == null
             ? null
             : SafEditorFileOperations(fileManager),
@@ -216,9 +219,39 @@ class SafProjectController extends ChangeNotifier {
   }
 
 
-  Future<void> updateProjectInfo(String uri, String newName) async {
+  Future<Map<String, Object?>> loadWorkspaceEditorState(
+    String workspaceId,
+  ) {
+    return _repository.loadWorkspaceEditorState(workspaceId);
+  }
+
+  Future<void> saveWorkspaceEditorState(
+    String workspaceId, {
+    required String? lastOpenedPath,
+    required List<String> expandedFolders,
+    required bool rootExpanded,
+  }) {
+    return _repository.saveWorkspaceEditorState(
+      workspaceId,
+      lastOpenedPath: lastOpenedPath,
+      expandedFolders: expandedFolders,
+      rootExpanded: rootExpanded,
+    );
+  }
+
+  Future<void> updateProjectInfo(
+    String uri, {
+    required String displayName,
+    required String organization,
+    required String packageName,
+  }) async {
     try {
-      await _repository.updateProjectInfo(uri, newName);
+      await _repository.updateProjectInfo(
+        uri,
+        displayName: displayName,
+        organization: organization,
+        packageName: packageName,
+      );
       _recentProjects = await _repository.loadRecentProjects();
       _errorMessage = null;
     } catch (error) {

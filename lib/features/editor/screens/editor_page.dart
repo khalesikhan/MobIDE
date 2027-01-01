@@ -75,6 +75,9 @@ class _EditorPageState extends State<EditorPage> {
   int _explorerRefreshToken = 0;
   String? _selectedExplorerPath;
   bool? _selectedExplorerIsDirectory;
+  final Set<String> _expandedExplorerFolders = {};
+  bool _explorerRootExpanded = false;
+  Future<void> _workspaceStateSaveTail = Future<void>.value();
   bool _multiSelectionMode = false;
   final Set<String> _multiSelectedExplorerPaths = {};
   List<String> _pendingMoveSourcePaths = const [];
@@ -82,6 +85,7 @@ class _EditorPageState extends State<EditorPage> {
   String? _pendingSaveAsName;
   String? _destinationPath;
   bool _isSwitchingFile = false;
+  bool _isRestoringWorkspaceState = false;
   bool _isSaving = false;
   bool _allowPop = false;
   bool _isHandlingExit = false;
@@ -156,6 +160,101 @@ class _EditorPageState extends State<EditorPage> {
         });
       });
     }
+
+    if (session != null) {
+      unawaited(_restoreWorkspaceEditorState(session));
+    }
+  }
+
+  Future<void> _restoreWorkspaceEditorState(EditorSession session) async {
+    final controller = widget.workspaceController;
+    if (controller == null || _isRestoringWorkspaceState) return;
+    _isRestoringWorkspaceState = true;
+
+    final pathBeforeRestore = _activePath;
+
+    try {
+      final workspaceId = session.workspace.id;
+      final state = await controller.loadWorkspaceEditorState(workspaceId);
+
+      if (!mounted ||
+          !identical(_session, session) ||
+          _activePath != pathBeforeRestore) {
+        return;
+      }
+
+      final expanded = state['expandedFolders'];
+      final savedPath = state['lastOpenedPath'];
+      final rootExpanded = state['rootExpanded'];
+
+      setState(() {
+        _expandedExplorerFolders
+          ..clear()
+          ..addAll(
+            expanded is List
+                ? expanded.whereType<String>()
+                : const <String>[],
+          );
+        _explorerRootExpanded =
+            rootExpanded is bool ? rootExpanded : false;
+      });
+
+      var restoredPath = false;
+      if (savedPath is String &&
+          savedPath.isNotEmpty &&
+          savedPath != _activePath &&
+          ProjectFileSupport.isEditable(savedPath)) {
+        final files = await session.listFiles();
+
+        if (!mounted ||
+            !identical(_session, session) ||
+            _activePath != pathBeforeRestore) {
+          return;
+        }
+
+        if (files.any((file) => file.path == savedPath)) {
+          await _selectProjectFile(savedPath, restoring: true);
+          restoredPath = _activePath == savedPath;
+        }
+      } else {
+        restoredPath = savedPath == _activePath;
+      }
+
+      if (!restoredPath) {
+        await _saveWorkspaceEditorState();
+      }
+    } catch (error, stackTrace) {
+      debugPrint('Workspace editor-state restore warning: $error');
+      debugPrintStack(stackTrace: stackTrace);
+    } finally {
+      _isRestoringWorkspaceState = false;
+    }
+  }
+
+  Future<void> _saveWorkspaceEditorState() {
+    final session = _session;
+    final controller = widget.workspaceController;
+    if (session == null || controller == null) {
+      return Future<void>.value();
+    }
+
+    final workspaceId = session.workspace.id;
+    final lastOpenedPath = _activePath;
+    final expandedFolders = List<String>.unmodifiable(
+      _expandedExplorerFolders,
+    );
+    final rootExpanded = _explorerRootExpanded;
+
+    _workspaceStateSaveTail = _workspaceStateSaveTail
+        .catchError((Object _) {})
+        .then((_) => controller.saveWorkspaceEditorState(
+              workspaceId,
+              lastOpenedPath: lastOpenedPath,
+              expandedFolders: expandedFolders,
+              rootExpanded: rootExpanded,
+            ))
+        .catchError((Object _) {});
+    return _workspaceStateSaveTail;
   }
 
   Future<void> _handleSessionPathChanges(
@@ -181,6 +280,13 @@ class _EditorPageState extends State<EditorPage> {
     if (newSelectedPath != null && newSelectedPath != selectedPath) {
       _selectedExplorerPath = newSelectedPath;
     }
+
+    final mappedExpandedFolders = _expandedExplorerFolders
+        .map((path) => _mapWorkspacePath(path, changedMappings))
+        .toSet();
+    _expandedExplorerFolders
+      ..clear()
+      ..addAll(mappedExpandedFolders);
 
     if (newActivePath != null && newActivePath != activePath) {
       final mappedActivePath = newActivePath;
@@ -224,6 +330,7 @@ class _EditorPageState extends State<EditorPage> {
     if (mounted) {
       setState(() {});
       await _refreshProjectFiles();
+      await _saveWorkspaceEditorState();
     }
   }
 
@@ -300,7 +407,12 @@ class _EditorPageState extends State<EditorPage> {
 
   Future<void> _openFolder() async {
     final controller = widget.workspaceController;
-    if (controller == null || _isSwitchingFile || _isSaving) return;
+    if (controller == null ||
+        _isSwitchingFile ||
+        _isRestoringWorkspaceState ||
+        _isSaving) {
+      return;
+    }
 
     WorkspaceEditorSession? pickedSession;
     try {
@@ -341,6 +453,9 @@ class _EditorPageState extends State<EditorPage> {
       );
 
       await _refreshProjectFiles();
+      if (mounted && identical(_session, attachedSession)) {
+        await _restoreWorkspaceEditorState(attachedSession);
+      }
     } catch (error) {
       pickedSession?.close(discardChanges: true);
       if (!mounted) return;
@@ -356,9 +471,7 @@ class _EditorPageState extends State<EditorPage> {
 
     final requestId = ++_projectFilesRequestId;
 
-    final hasFileOperations = session is WorkspaceEditorSession
-        ? session.fileOperations != null
-        : session is EditorSessionFileOperations;
+    final hasFileOperations = _hasFileOperationsFor(session);
 
     if (hasFileOperations) {
       if (!mounted) return;
@@ -397,8 +510,8 @@ class _EditorPageState extends State<EditorPage> {
     final session = _session;
     if (!mounted ||
         _isSaving ||
-        session is! WorkspaceEditorSession ||
-        session.fileOperations == null) {
+        session is! EditorSessionSaveAs ||
+        !_hasFileOperationsFor(session)) {
       return;
     }
 
@@ -416,8 +529,8 @@ class _EditorPageState extends State<EditorPage> {
   Future<void> _createSaveAsDestinationFolder() async {
     final session = _session;
     if (_pendingDestinationAction != 'saveAs' ||
-        session is! WorkspaceEditorSession ||
-        session.fileOperations == null ||
+        session is! EditorSessionFileOperations ||
+        !_hasFileOperationsFor(session) ||
         _isSaving) {
       return;
     }
@@ -439,7 +552,7 @@ class _EditorPageState extends State<EditorPage> {
     }
 
     try {
-      final created = await session.fileOperations!.createDirectory(
+      final created = await session.createDirectory(
         _destinationPath ?? '',
         name.trim(),
       );
@@ -497,7 +610,10 @@ class _EditorPageState extends State<EditorPage> {
 
 
 
-  Future<void> _selectProjectFile(String path) async {
+  Future<void> _selectProjectFile(
+    String path, {
+    bool restoring = false,
+  }) async {
     if (!ProjectFileSupport.isEditable(path)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -512,7 +628,8 @@ class _EditorPageState extends State<EditorPage> {
     final session = _session;
     if (session == null ||
         path == _activePath ||
-        _isSwitchingFile) {
+        _isSwitchingFile ||
+        (_isRestoringWorkspaceState && !restoring)) {
       return;
     }
 
@@ -599,9 +716,12 @@ class _EditorPageState extends State<EditorPage> {
       _diagnosticsSubscription = pendingDiagnosticsSubscription;
       _diagnosticsController = newDiagnostics;
       _activePath = path;
+      _selectedExplorerPath = path;
+      _selectedExplorerIsDirectory = false;
       _diagnostics = const [];
 
       committed = true;
+      unawaited(_saveWorkspaceEditorState());
       pendingEngine = null;
       pendingAdapter = null;
       pendingDocumentSubscription = null;
@@ -667,8 +787,12 @@ class _EditorPageState extends State<EditorPage> {
 
     try {
       if (!_hasUnsavedChanges) {
-        session?.close();
+        await _saveWorkspaceEditorState();
         if (!mounted) return;
+        if (_ownsSession) {
+          session?.close();
+          _ownsSession = false;
+        }
         setState(() => _allowPop = true);
         Navigator.of(context).pop();
         return;
@@ -709,8 +833,8 @@ class _EditorPageState extends State<EditorPage> {
           }
 
           final workspaceSession = _session;
-          if (workspaceSession is WorkspaceEditorSession &&
-              workspaceSession.fileOperations != null) {
+          if (workspaceSession is EditorSessionSaveAs &&
+              _hasFileOperationsFor(workspaceSession)) {
             _exitAfterSaveAs = true;
             _startSaveAs();
           } else {
@@ -738,9 +862,14 @@ class _EditorPageState extends State<EditorPage> {
         return;
       }
 
-      session?.close(discardChanges: choice == 'discard');
-
+      await _saveWorkspaceEditorState();
       if (!mounted) return;
+
+      if (_ownsSession) {
+        session?.close(discardChanges: choice == 'discard');
+        _ownsSession = false;
+      }
+
       setState(() => _allowPop = true);
       Navigator.of(context).pop();
     } catch (error) {
@@ -855,15 +984,18 @@ class _EditorPageState extends State<EditorPage> {
     _handleExplorerAction(action);
   }
 
+  bool _hasFileOperationsFor(EditorSession? session) {
+    if (session is! EditorSessionFileOperations) return false;
+    if (session is EditorSessionFileOperationsAvailability) {
+      return session.hasFileOperations;
+    }
+    return true;
+  }
+
   EditorSessionFileOperations? _fileOperationsFor(
     EditorSession? session,
   ) {
-    if (session is WorkspaceEditorSession) {
-      return session.fileOperations == null
-          ? null
-          : session as EditorSessionFileOperations;
-    }
-    return session is EditorSessionFileOperations
+    return _hasFileOperationsFor(session)
         ? session as EditorSessionFileOperations
         : null;
   }
@@ -1081,7 +1213,8 @@ Future<void> _deleteExplorerItem() async {
     if (selectedIsDirectory == null) return;
 
     String? deletedUri;
-    if (selectedIsDirectory && session is WorkspaceEditorSession) {
+    if (selectedIsDirectory &&
+        session is EditorSessionFileDeletionWithUri) {
       deletedUri = await session.deleteAndGetUri(selectedPath);
     } else {
       await fileOperations!.delete(selectedPath);
@@ -1237,8 +1370,8 @@ void _handleExplorerAction(String action) {
 
     if (action == 'saveAs') {
       final workspaceSession = session;
-      if (workspaceSession is! WorkspaceEditorSession ||
-          workspaceSession.fileOperations == null ||
+      if (workspaceSession is! EditorSessionSaveAs ||
+          !_hasFileOperationsFor(workspaceSession) ||
           _isSaving) {
         return;
       }
@@ -1620,6 +1753,23 @@ void _handleExplorerAction(String action) {
         Expanded(
           child: ProjectFileBrowser(
             files: _projectFiles,
+            rootName: _session is EditorSessionDisplayName
+                ? (_session as EditorSessionDisplayName).workspaceDisplayName
+                : '',
+            expandedFolders: _expandedExplorerFolders,
+            rootExpanded: _explorerRootExpanded,
+            onExpandedFoldersChanged: (paths) {
+              setState(() {
+                _expandedExplorerFolders
+                  ..clear()
+                  ..addAll(paths);
+              });
+              unawaited(_saveWorkspaceEditorState());
+            },
+            onRootExpandedChanged: (expanded) {
+              setState(() => _explorerRootExpanded = expanded);
+              unawaited(_saveWorkspaceEditorState());
+            },
             activePath: _activePath,
             dirtyPaths: _dirtyPaths,
             onFileSelected: (path) => _selectProjectFile(path),
@@ -1961,26 +2111,22 @@ void _handleExplorerAction(String action) {
         actions: [
           if (widget.workspaceController != null)
             IconButton(
-              tooltip: 'Open Folder',
+              tooltip: AppLocalizations.of(context)!.openWorkspace,
+              visualDensity: VisualDensity.compact,
               onPressed: _isSwitchingFile || _isSaving ? null : _openFolder,
-              icon: const Icon(Icons.create_new_folder_outlined),
-            ),
-          if (_session != null)
-            IconButton(
-              tooltip: 'Project files',
-              onPressed: _isSwitchingFile ? null : _showProjectFiles,
               icon: const Icon(Icons.folder_open_rounded),
             ),
-          if (_session is WorkspaceEditorSession &&
-              (_session as WorkspaceEditorSession).fileOperations != null)
+          if (_session != null)
             IconButton(
-              tooltip: AppLocalizations.of(context)!.scratchSaveAsTooltip,
-              onPressed: _isSaving || _isSwitchingFile ? null : _startSaveAs,
-              icon: const Icon(Icons.save_as_outlined),
+              tooltip: AppLocalizations.of(context)!.projectFilesTitle,
+              visualDensity: VisualDensity.compact,
+              onPressed: _isSwitchingFile ? null : _showProjectFiles,
+              icon: const Icon(Icons.account_tree_outlined),
             ),
           if (_session != null)
             IconButton(
-              tooltip: 'Save file',
+              tooltip: AppLocalizations.of(context)!.saveFileTooltip,
+              visualDensity: VisualDensity.compact,
               onPressed: _isSaving || _activePath == null
                   ? null
                   : _saveCurrentFile,
@@ -1993,12 +2139,14 @@ void _handleExplorerAction(String action) {
                   : const Icon(Icons.save_rounded),
             ),
           IconButton(
-            tooltip: 'Find and Replace',
+            tooltip: AppLocalizations.of(context)!.findReplaceTooltip,
+            visualDensity: VisualDensity.compact,
             onPressed: _toggleSearchPanel,
             icon: const Icon(Icons.search_rounded),
           ),
           IconButton(
-            tooltip: 'Problems',
+            tooltip: AppLocalizations.of(context)!.problemsTooltip,
+            visualDensity: VisualDensity.compact,
             onPressed: _toggleProblemsPanel,
             icon: Badge(
               isLabelVisible: _diagnostics.isNotEmpty,
@@ -2010,14 +2158,6 @@ void _handleExplorerAction(String action) {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'Comment / Uncomment',
-            visualDensity: VisualDensity.compact,
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 40, height: 48),
-            onPressed: _toggleComment,
-            icon: const Icon(Icons.comment_outlined),
-          ),
           StreamBuilder<EditorHistoryState>(
             stream: _engine.historyChanges,
             initialData: _engine.historyState,
@@ -2027,7 +2167,7 @@ void _handleExplorerAction(String action) {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   IconButton(
-                    tooltip: 'Undo',
+                    tooltip: AppLocalizations.of(context)!.undoTooltip,
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints.tightFor(width: 40, height: 48),
@@ -2035,7 +2175,7 @@ void _handleExplorerAction(String action) {
                     icon: const Icon(Icons.undo_rounded),
                   ),
                   IconButton(
-                    tooltip: 'Redo',
+                    tooltip: AppLocalizations.of(context)!.redoTooltip,
                     visualDensity: VisualDensity.compact,
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints.tightFor(width: 40, height: 48),
@@ -2045,6 +2185,43 @@ void _handleExplorerAction(String action) {
                 ],
               );
             },
+          ),
+          PopupMenuButton<String>(
+            tooltip: AppLocalizations.of(context)!.moreActionsTooltip,
+            icon: const Icon(Icons.more_horiz_rounded),
+            onSelected: (value) {
+              if (value == 'saveAs') {
+                _startSaveAs();
+              } else if (value == 'comment') {
+                _toggleComment();
+              }
+            },
+            itemBuilder: (context) => [
+              if (_session is EditorSessionSaveAs &&
+                  _hasFileOperationsFor(_session))
+                PopupMenuItem<String>(
+                  value: 'saveAs',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.save_as_outlined, size: 20),
+                      const SizedBox(width: 12),
+                      Text(AppLocalizations.of(context)!.scratchSaveAsTooltip),
+                    ],
+                  ),
+                ),
+              PopupMenuItem<String>(
+                value: 'comment',
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.comment_outlined, size: 20),
+                    const SizedBox(width: 12),
+                    Text(AppLocalizations.of(context)!.commentUncommentTooltip),
+                  ],
+                ),
+              ),
+            ],
           ),
         ],
       ),

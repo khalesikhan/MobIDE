@@ -31,7 +31,7 @@ void main() {
     session = SafProjectSession(
       fileManager: fileManager,
       project: SafProjectRecord(
-        name: 'MobIDE',
+        displayName: 'MobIDE',
         uri: 'content://mobide/project',
         lastOpenedAt: DateTime(2026),
         hasAccess: true,
@@ -113,6 +113,48 @@ void main() {
   });
 
 
+  test('creates a Save As file and preserves the open document identity', () async {
+    final original = await session.openFile('lib/main.dart');
+    final changed = EditorDocument(
+      id: original.id,
+      text: 'void main() { print("Saved as"); }',
+      revision: original.revision + 1,
+    );
+    session.updateDocument('lib/main.dart', changed);
+
+    final created = await session.createFileFromDocument(
+      'lib',
+      'saved.dart',
+      changed,
+    );
+
+    expect(created.path, 'lib/saved.dart');
+    expect(fileSystem.files['lib/saved.dart'], changed.text);
+    expect(session.openDocuments.isOpen('lib/main.dart'), isFalse);
+    expect(
+      identical(session.openDocuments.get('lib/saved.dart'), changed),
+      isTrue,
+    );
+    expect(session.isDirty('lib/saved.dart'), isTrue);
+  });
+
+  test('deletes an entry and returns its exact SAF URI', () async {
+    final uri = await session.deleteAndGetUri('README.md');
+
+    expect(uri, '${_MemorySafFileManagerGateway.rootUri}README.md');
+    expect(fileSystem.files.containsKey('README.md'), isFalse);
+  });
+
+  test('exposes shared batch file operations', () async {
+    final copied = await session.copyMany([], '');
+    final renamed = await session.renameMany([], 'renamed');
+    final deleted = await session.deleteMany([]);
+
+    expect(copied.isComplete, isTrue);
+    expect(renamed.isComplete, isTrue);
+    expect(deleted.isComplete, isTrue);
+  });
+
   test('rename publishes path changes when no documents are open', () async {
     final changes = <Map<String, String>>[];
     final subscription = session.pathChanges.listen(changes.add);
@@ -120,7 +162,7 @@ void main() {
     final renamed = await session.rename('README.md', 'NOTES.md');
 
     await subscription.cancel();
-    expect(renamed.relativePath, 'NOTES.md');
+    expect(renamed.path, 'NOTES.md');
     expect(session.openDocuments.isEmpty, isTrue);
     expect(changes, [
       {'README.md': 'NOTES.md'},
@@ -143,7 +185,7 @@ void main() {
 
     await subscription.cancel();
 
-    expect(renamed.relativePath, 'lib/app.dart');
+    expect(renamed.path, 'lib/app.dart');
     expect(fileSystem.files.containsKey('lib/app.dart'), isTrue);
     expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
     expect(identical(session.openDocuments.get('lib/app.dart'), changed), isTrue);
@@ -171,7 +213,7 @@ void main() {
 
     await subscription.cancel();
 
-    expect(moved.relativePath, 'assets/main.dart');
+    expect(moved.path, 'assets/main.dart');
     expect(fileSystem.files.containsKey('assets/main.dart'), isTrue);
     expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
     expect(identical(session.openDocuments.get('assets/main.dart'), changed), isTrue);
@@ -187,7 +229,7 @@ void main() {
 
     final renamed = await session.rename('lib', 'source');
 
-    expect(renamed.relativePath, 'source');
+    expect(renamed.path, 'source');
     expect(fileSystem.files.containsKey('source/main.dart'), isTrue);
     expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
     expect(identical(session.openDocuments.get('source/main.dart'), original), isTrue);
@@ -210,7 +252,7 @@ void main() {
 
     await subscription.cancel();
 
-    expect(moved.relativePath, 'assets/lib');
+    expect(moved.path, 'assets/lib');
     expect(fileSystem.files.containsKey('assets/lib/main.dart'), isTrue);
     expect(fileSystem.files.containsKey('lib/main.dart'), isFalse);
     expect(
@@ -292,7 +334,7 @@ void main() {
 
     expect(result.error, isNull);
     expect(
-      result.movedEntries.map((entry) => entry.relativePath).toList(),
+      result.movedEntries.map((entry) => entry.path).toList(),
       ['assets/README.md', 'assets/main.dart'],
     );
     expect(fileSystem.files.containsKey('assets/README.md'), isTrue);
@@ -464,7 +506,8 @@ class _MemoryWorkspaceFileSystem implements WorkspaceFileSystem {
 }
 
 
-class _MemorySafFileManagerGateway implements SafFileManagerGateway {
+class _MemorySafFileManagerGateway
+    implements SafFileManagerGateway, SafWorkspaceCopyWithNameGateway {
   _MemorySafFileManagerGateway({
     required this.files,
     required this.directories,
@@ -664,6 +707,54 @@ class _MemorySafFileManagerGateway implements SafFileManagerGateway {
     final parent = _path(destinationDirectoryUri);
     final destination =
         parent.isEmpty ? _name(source) : '$parent/${_name(source)}';
+
+    if (_allPaths().contains(destination)) {
+      throw StateError('Already exists: $destination');
+    }
+
+    final paths = _subtree(source);
+    final textContents = {
+      for (final path in paths)
+        if (files.containsKey(path)) path: files[path]!,
+    };
+    final binaryContents = {
+      for (final path in paths)
+        if (binaryFiles.containsKey(path))
+          path: Uint8List.fromList(binaryFiles[path]!),
+    };
+    final mimeTypes = {
+      for (final path in paths)
+        if (binaryMimeTypes.containsKey(path))
+          path: binaryMimeTypes[path]!,
+    };
+    final directoryPaths = paths.where(directories.contains).toList();
+
+    for (final path in directoryPaths) {
+      directories.add('$destination${path.substring(source.length)}');
+    }
+    for (final entry in textContents.entries) {
+      files['$destination${entry.key.substring(source.length)}'] =
+          entry.value;
+    }
+    for (final entry in binaryContents.entries) {
+      final newPath = '$destination${entry.key.substring(source.length)}';
+      binaryFiles[newPath] = entry.value;
+      binaryMimeTypes[newPath] = mimeTypes[entry.key]!;
+    }
+
+    return _entry(destination);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
+  ) async {
+    final source = _path(uri);
+    final parent = _path(destinationDirectoryUri);
+    final destination =
+        parent.isEmpty ? destinationName : '$parent/$destinationName';
 
     if (_allPaths().contains(destination)) {
       throw StateError('Already exists: $destination');

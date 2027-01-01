@@ -1,8 +1,12 @@
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobide/features/projects/data/flutter_project_metadata_updater.dart';
+import 'package:mobide/features/projects/data/flutter_project_metadata_extractor.dart';
 import 'package:mobide/features/projects/data/saf_project_repository.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
+import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
+import 'package:mobide/features/projects/domain/project_technical_metadata.dart';
 
 void main() {
   late _FakeGateway gateway;
@@ -35,7 +39,7 @@ void main() {
       languageId: 'dart',
     );
 
-    expect(record.name, 'My Dart App');
+    expect(record.displayName, 'My Dart App');
     expect(record.uri, 'content://mobide/project/my_dart_app');
     expect(
       gateway.createdFiles[
@@ -160,14 +164,61 @@ void main() {
     final record = await repository.pickAndRememberProject();
 
     expect(record, isNotNull);
-    expect(record!.name, 'MobIDE');
+    expect(record!.displayName, 'MobIDE');
     expect(record.uri, 'content://mobide/project');
     expect(record.hasAccess, isTrue);
 
     final recent = await repository.loadRecentProjects();
     expect(recent, hasLength(1));
-    expect(recent.single.name, 'MobIDE');
+    expect(recent.single.displayName, 'MobIDE');
     expect(recent.single.hasAccess, isTrue);
+  });
+
+  test('extracts and persists technical metadata when importing a project',
+      () async {
+    const root = 'content://mobide/project';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': '''
+namespace = "org.sample.namespace"
+defaultConfig {
+  applicationId = "org.sample.application"
+}
+''',
+      'android/app/src/main/kotlin/org/sample/MainActivity.kt':
+          'package org.sample.activity\n\nclass MainActivity\n',
+    });
+
+    final record = await repository.pickAndRememberProject();
+
+    expect(record, isNotNull);
+    expect(record!.technicalMetadata, isNotNull);
+    expect(record.technicalMetadata!.dartPackageName, 'imported_app');
+    expect(record.technicalMetadata!.androidNamespace, 'org.sample.namespace');
+    expect(
+      record.technicalMetadata!.androidApplicationId,
+      'org.sample.application',
+    );
+    expect(record.technicalMetadata!.kotlinPackage, 'org.sample.activity');
+
+    final recent = await repository.loadRecentProjects();
+    expect(recent.single.technicalMetadata, record.technicalMetadata);
+  });
+
+  test('keeps partial extracted metadata without failing project import',
+      () async {
+    const root = 'content://mobide/project';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: partial_import\n',
+    });
+
+    final record = await repository.pickAndRememberProject();
+
+    expect(record, isNotNull);
+    expect(record!.technicalMetadata, isNotNull);
+    expect(record.technicalMetadata!.dartPackageName, 'partial_import');
+    expect(record.technicalMetadata!.androidNamespace, isNull);
+    expect((await repository.loadRecentProjects()).single.uri, root);
   });
 
   test('does not save a directory without persisted access', () async {
@@ -204,7 +255,7 @@ void main() {
 
     final recent = await repository.loadRecentProjects();
 
-    expect(recent.map((item) => item.name).toList(), ['First', 'Second']);
+    expect(recent.map((item) => item.displayName).toList(), ['First', 'Second']);
   });
 
   test('keeps only the twelve most recently selected projects', () async {
@@ -216,8 +267,8 @@ void main() {
     final recent = await repository.loadRecentProjects();
 
     expect(recent, hasLength(12));
-    expect(recent.first.name, 'Project 13');
-    expect(recent.last.name, 'Project 2');
+    expect(recent.first.displayName, 'Project 13');
+    expect(recent.last.displayName, 'Project 2');
   });
 
   test('registers an installed project in recent without duplicates', () async {
@@ -235,9 +286,58 @@ void main() {
     final recent = await repository.loadRecentProjects();
 
     expect(recent, hasLength(1));
-    expect(recent.single.name, 'Renamed Display Name');
+    expect(recent.single.displayName, 'Renamed Display Name');
     expect(recent.single.uri, projectUri);
     expect(recent.single.hasAccess, isTrue);
+  });
+
+  test('extracts technical metadata when registering without explicit metadata',
+      () async {
+    const root = 'content://mobide/project/installed_flutter_app';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: installed_app\n',
+      'android/app/build.gradle': '''
+android {
+  namespace "com.installed.namespace"
+  defaultConfig {
+    applicationId "com.installed.application"
+  }
+}
+''',
+      'android/app/src/main/kotlin/com/installed/MainActivity.kt':
+          'package com.installed.activity\n\nclass MainActivity\n',
+    });
+
+    await repository.registerRecentProject(
+      projectName: 'Installed App',
+      projectUri: root,
+    );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.technicalMetadata, isNotNull);
+    expect(record.technicalMetadata!.dartPackageName, 'installed_app');
+    expect(
+      record.technicalMetadata!.androidApplicationId,
+      'com.installed.application',
+    );
+  });
+
+  test('preserves explicitly supplied technical metadata during registration',
+      () async {
+    const root = 'content://mobide/project/explicit_metadata';
+    const supplied = ProjectTechnicalMetadata(
+      dartPackageName: 'explicit_app',
+      androidApplicationId: 'org.explicit.application',
+    );
+
+    await repository.registerRecentProject(
+      projectName: 'Explicit App',
+      projectUri: root,
+      technicalMetadata: supplied,
+    );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.technicalMetadata, same(supplied));
   });
 
   test('ignores malformed JSON in recent project storage', () async {
@@ -248,30 +348,148 @@ void main() {
     expect(recent, isEmpty);
   });
 
+
   test('skips invalid records while loading valid recent projects', () async {
     preferences.values['mobide.recent_projects'] =
-        '[{"name":"","uri":"content://invalid","lastOpenedAt":1},'
-        '{"name":"Valid","uri":"content://mobide/valid","lastOpenedAt":1000}]';
+        '[{"displayName":"","folderName":"invalid","uri":"content://invalid","lastOpenedAt":1},'
+        '{"displayName":"Valid","folderName":"valid","uri":"content://mobide/valid","lastOpenedAt":1000}]';
 
     final recent = await repository.loadRecentProjects();
 
     expect(recent, hasLength(1));
-    expect(recent.single.name, 'Valid');
+    expect(recent.single.displayName, 'Valid');
     expect(recent.single.hasAccess, isTrue);
   });
 
-  test('editing project info changes only the recent display name', () async {
-    await repository.pickAndRememberProject();
-    await repository.updateProjectInfo('content://mobide/project', 'Display Name');
+  test('editing project info updates technical metadata without renaming folder',
+      () async {
+    const root = 'content://mobide/project';
+    await _seedFlutterProject(gateway, root);
+
+    await repository.registerRecentProject(
+      projectName: 'Old App',
+      projectUri: root,
+      folderName: 'old_app',
+      organization: 'com.example',
+      packageName: 'old_app',
+    );
+
+    repository = SafProjectRepository(
+      gateway: gateway,
+      preferences: preferences,
+      metadataUpdater: FlutterProjectMetadataUpdater(gateway: gateway),
+    );
+
+    await repository.updateProjectInfo(
+      root,
+      displayName: 'My New App',
+      organization: 'org.example',
+      packageName: 'my_new_app',
+    );
 
     final recent = await repository.loadRecentProjects();
-    expect(recent.single.name, 'Display Name');
-    expect(recent.single.uri, 'content://mobide/project');
-    expect(gateway.selectedDirectory?.name, 'MobIDE');
+    expect(recent.single.displayName, 'My New App');
+    expect(recent.single.folderName, 'old_app');
+    expect(recent.single.organization, 'org.example');
+    expect(recent.single.packageName, 'my_new_app');
+    expect(recent.single.uri, root);
+
+    expect(
+      gateway.createdFiles['$root/pubspec.yaml'],
+      'name: my_new_app\n',
+    );
+    expect(
+      gateway.createdFiles['$root/android/app/build.gradle.kts'],
+      contains('namespace = "org.example.my_new_app"'),
+    );
+    expect(
+      gateway.createdFiles['$root/android/app/build.gradle.kts'],
+      contains('applicationId = "org.example.my_new_app"'),
+    );
+    expect(
+      gateway.createdFiles['$root/android/app/src/main/AndroidManifest.xml'],
+      contains('android:label="My New App"'),
+    );
+
+    const oldKotlin =
+        '$root/android/app/src/main/kotlin/com/example/old_app/MainActivity.kt';
+    const newKotlin =
+        '$root/android/app/src/main/kotlin/org/example/my_new_app/MainActivity.kt';
+    expect(gateway.createdFiles.containsKey(oldKotlin), isFalse);
+    expect(
+      gateway.createdFiles[newKotlin],
+      contains('package org.example.my_new_app'),
+    );
+    expect(
+      gateway.createdFiles['$root/web/manifest.json'],
+      contains('"name": "My New App"'),
+    );
   });
 
-  test('renaming a project updates its stored URI and preserves files', () async {
-    await repository.pickAndRememberProject();
+  test('rolls back technical metadata when recent storage update fails',
+      () async {
+    const root = 'content://mobide/project';
+    await _seedFlutterProject(gateway, root);
+
+    await repository.registerRecentProject(
+      projectName: 'Old App',
+      projectUri: root,
+      folderName: 'old_app',
+      organization: 'com.example',
+      packageName: 'old_app',
+    );
+
+    repository = SafProjectRepository(
+      gateway: gateway,
+      preferences: preferences,
+      metadataUpdater: FlutterProjectMetadataUpdater(gateway: gateway),
+    );
+
+    final originalFiles = Map<String, String>.from(gateway.createdFiles);
+    preferences.failWrites = true;
+
+    await expectLater(
+      repository.updateProjectInfo(
+        root,
+        displayName: 'My New App',
+        organization: 'org.example',
+        packageName: 'my_new_app',
+      ),
+      throwsStateError,
+    );
+
+    expect(gateway.createdFiles, equals(originalFiles));
+    expect(
+      gateway.createdFiles.containsKey(
+        '$root/android/app/src/main/kotlin/com/example/old_app/MainActivity.kt',
+      ),
+      isTrue,
+    );
+    expect(
+      gateway.createdFiles.containsKey(
+        '$root/android/app/src/main/kotlin/org/example/my_new_app/MainActivity.kt',
+      ),
+      isFalse,
+    );
+
+    preferences.failWrites = false;
+    final recent = await repository.loadRecentProjects();
+    expect(recent.single.displayName, 'Old App');
+    expect(recent.single.folderName, 'old_app');
+    expect(recent.single.organization, 'com.example');
+    expect(recent.single.packageName, 'old_app');
+  });
+
+
+  test('renaming a project updates its stored URI and preserves metadata and files',
+      () async {
+    await repository.registerRecentProject(
+      projectName: 'Display Name',
+      projectUri: 'content://mobide/project',
+      folderName: 'MobIDE',
+      organization: 'org.example',
+      packageName: 'my_app',
+    );
     gateway.createdFiles['content://mobide/project/main.dart'] = 'void main() {}';
     gateway.createdBinaryFiles['content://mobide/project/template.zip'] =
         Uint8List.fromList([0, 1, 127, 128, 255]);
@@ -279,10 +497,15 @@ void main() {
     await repository.renameProject('content://mobide/project', 'Renamed');
 
     final recent = await repository.loadRecentProjects();
-    expect(recent.single.name, 'Renamed');
+    expect(recent.single.displayName, 'Display Name');
+    expect(recent.single.folderName, 'Renamed');
+    expect(recent.single.organization, 'org.example');
+    expect(recent.single.packageName, 'my_app');
     expect(recent.single.uri, 'content://mobide/Renamed');
-    expect(gateway.createdFiles['content://mobide/Renamed/main.dart'],
-        'void main() {}');
+    expect(
+      gateway.createdFiles['content://mobide/Renamed/main.dart'],
+      'void main() {}',
+    );
     expect(
       gateway.createdBinaryFiles['content://mobide/Renamed/template.zip'],
       [0, 1, 127, 128, 255],
@@ -364,6 +587,228 @@ void main() {
         'content://mobide/project');
   });
 
+  test('extracts Dart and independent Android technical identifiers', () async {
+    const root = 'content://mobide/imported';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': '''
+namespace = "com.example.namespace"
+defaultConfig {
+  applicationId = "com.example.application"
+}
+''',
+      'android/app/src/main/kotlin/com/example/activity/MainActivity.kt':
+          'package com.example.kotlin\n\nclass MainActivity\n',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.dartPackageName, 'imported_app');
+    expect(result.metadata.androidNamespace, 'com.example.namespace');
+    expect(result.metadata.androidApplicationId, 'com.example.application');
+    expect(result.metadata.kotlinPackage, 'com.example.kotlin');
+    expect(
+      result.metadata.kotlinSourcePath,
+      'android/app/src/main/kotlin/com/example/activity/MainActivity.kt',
+    );
+    expect(result.metadata.organization, isNull);
+    expect(result.metadata.packageName, isNull);
+    expect(result.isComplete, isTrue);
+    expect(result.hasErrors, isFalse);
+  });
+
+  test('does not fall back when MainActivity has no valid package', () async {
+    const root = 'content://mobide/imported';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle': '''
+namespace "com.example.namespace"
+applicationId "com.example.application"
+''',
+      'android/app/src/main/kotlin/com/example/MainActivity.kt':
+          'class MainActivity\n',
+      'android/app/src/main/kotlin/com/example/Other.kt':
+          'package com.example.other\n\nclass Other\n',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.kotlinPackage, isNull);
+    expect(result.metadata.kotlinSourcePath, isNull);
+    expect(result.isComplete, isFalse);
+    expect(
+      result.issues.any(
+        (issue) =>
+            issue.code ==
+            ProjectMetadataExtractionIssueCode.requiredMetadataMissing,
+      ),
+      isTrue,
+    );
+  });
+
+  test('continues extracting other metadata after a file read failure', () async {
+    const root = 'content://mobide/imported';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': '''
+namespace = "com.example.namespace"
+applicationId = "com.example.application"
+''',
+      'android/app/src/main/kotlin/com/example/MainActivity.kt':
+          'package com.example.kotlin\n',
+    });
+    gateway.unreadableFileUris.add(
+      '$root/android/app/build.gradle.kts',
+    );
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.dartPackageName, 'imported_app');
+    expect(result.metadata.kotlinPackage, 'com.example.kotlin');
+    expect(result.metadata.androidNamespace, isNull);
+    expect(result.hasErrors, isTrue);
+    expect(
+      result.fileResults.any(
+        (file) =>
+            file.path == 'android/app/build.gradle.kts' &&
+            file.status == ProjectMetadataFileStatus.unreadable,
+      ),
+      isTrue,
+    );
+  });
+
+  test('reports invalid pubspec content without guessing its name', () async {
+    const root = 'content://mobide/imported';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: [invalid\n',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.dartPackageName, isNull);
+    expect(result.isComplete, isFalse);
+    expect(result.hasErrors, isTrue);
+    expect(
+      result.fileResults.single.status,
+      ProjectMetadataFileStatus.invalid,
+    );
+  });
+
+  test('rejects empty and invalid Dart package names in pubspec', () async {
+    const invalidNames = ['', 'MyApp', 'my-app', '1app'];
+
+    for (var index = 0; index < invalidNames.length; index++) {
+      final root = 'content://mobide/invalid_package_$index';
+      await _seedExtractorFiles(gateway, root, {
+        'pubspec.yaml': 'name: ${invalidNames[index]}\n',
+      });
+
+      final result =
+          await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+      expect(result.metadata.dartPackageName, isNull);
+      expect(result.isComplete, isFalse);
+      expect(result.hasErrors, isTrue);
+      expect(result.fileResults.single.status, ProjectMetadataFileStatus.invalid);
+    }
+  });
+
+  test('reports missing pubspec for a project without metadata files', () async {
+    const root = 'content://mobide/imported';
+    await gateway.ensureDirectory(root, ['lib']);
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.dartPackageName, isNull);
+    expect(result.isComplete, isFalse);
+    expect(result.hasWarnings, isTrue);
+    expect(
+      result.fileResults.single.status,
+      ProjectMetadataFileStatus.missing,
+    );
+  });
+
+  test('does not infer organization or package name from technical IDs', () async {
+    const root = 'content://mobide/imported';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': '''
+namespace = "org.sample.namespace"
+applicationId = "org.sample.application"
+''',
+      'android/app/src/main/kotlin/org/sample/MainActivity.kt':
+          'package org.sample.kotlin\n',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.organization, isNull);
+    expect(result.metadata.packageName, isNull);
+    expect(result.metadata.androidNamespace, 'org.sample.namespace');
+    expect(result.metadata.androidApplicationId, 'org.sample.application');
+    expect(result.metadata.kotlinPackage, 'org.sample.kotlin');
+  });
+
+  test('reports conflicting Android technical identifiers without guessing', () async {
+    const root = 'content://mobide/conflicting_android';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': '''
+namespace = "org.sample.first"
+namespace = "org.sample.second"
+applicationId = "org.sample.application"
+''',
+      'android/app/src/main/kotlin/org/sample/MainActivity.kt':
+          'package org.sample.kotlin\n',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.androidNamespace, isNull);
+    expect(result.metadata.androidApplicationId, 'org.sample.application');
+    expect(result.isComplete, isFalse);
+    expect(
+      result.issues.any(
+        (issue) =>
+            issue.code ==
+            ProjectMetadataExtractionIssueCode.conflictingValues,
+      ),
+      isTrue,
+    );
+  });
+
+  test('reports conflicting iOS bundle identifiers without guessing', () async {
+    const root = 'content://mobide/conflicting_ios';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'ios/Runner.xcodeproj/project.pbxproj': '''
+PRODUCT_BUNDLE_IDENTIFIER = org.sample.first;
+PRODUCT_BUNDLE_IDENTIFIER = org.sample.second;
+''',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.iosBundleIdentifier, isNull);
+    expect(result.isComplete, isFalse);
+    expect(
+      result.issues.any(
+        (issue) =>
+            issue.code ==
+            ProjectMetadataExtractionIssueCode.conflictingValues,
+      ),
+      isTrue,
+    );
+  });
+
   test('removes a project from recent projects', () async {
     await repository.pickAndRememberProject();
 
@@ -379,6 +824,99 @@ SafWorkspaceEntry _directory(String name) => SafWorkspaceEntry(
       isDirectory: true,
       relativePath: '',
     );
+
+
+Future<void> _seedExtractorFiles(
+  _FakeGateway gateway,
+  String root,
+  Map<String, String> files,
+) async {
+  for (final entry in files.entries) {
+    final segments = entry.key.split('/');
+    final parent = await gateway.ensureDirectory(
+      root,
+      segments.sublist(0, segments.length - 1),
+    );
+    gateway.createdFiles['$parent/${segments.last}'] = entry.value;
+  }
+}
+
+Future<void> _seedFlutterProject(
+  _FakeGateway gateway,
+  String root,
+) async {
+  const oldId = 'com.example.old_app';
+  const oldKotlin =
+      'android/app/src/main/kotlin/com/example/old_app/MainActivity.kt';
+
+  final files = <String, String>{
+    'pubspec.yaml': 'name: old_app\n',
+    'android/app/build.gradle.kts': '''
+namespace = "$oldId"
+applicationId = "$oldId"
+''',
+    'android/app/src/main/AndroidManifest.xml':
+        '<manifest><application android:label="Old App" /></manifest>',
+    oldKotlin: 'package $oldId\n\nclass MainActivity\n',
+    'ios/Runner/Info.plist': '''
+<key>CFBundleName</key>
+<string>Old App</string>
+''',
+    'ios/Runner.xcodeproj/project.pbxproj':
+        List.filled(6, 'PRODUCT_BUNDLE_IDENTIFIER = $oldId;').join('\n'),
+    'macos/Runner.xcodeproj/project.pbxproj':
+        List.filled(3, 'PRODUCT_BUNDLE_IDENTIFIER = $oldId;').join('\n'),
+    'macos/Runner/Info.plist': '''
+<key>CFBundleName</key>
+<string>old_app</string>
+<key>CFBundleDisplayName</key>
+<string>Old App</string>
+''',
+    '.idea/modules.xml': 'old_app old_app old_app old_app\n',
+    'linux/CMakeLists.txt': '''
+set(BINARY_NAME "old_app")
+set(APPLICATION_ID "$oldId")
+''',
+    'linux/runner/my_application.cc':
+        'gtk_window_set_title(window, "Old App");',
+    'macos/Runner/Configs/AppInfo.xcconfig': '''
+PRODUCT_NAME = old_app
+PRODUCT_BUNDLE_IDENTIFIER = $oldId
+PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
+''',
+    'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme':
+        List.filled(5, 'BuildableName = "old_app.app"').join('\n'),
+    'README.md': '# Old App\n',
+    'web/index.html': '''
+<meta name="apple-mobile-web-app-title" content="Old App">
+<title>Old App</title>
+''',
+    'web/manifest.json':
+        '{"name":"Old App","short_name":"Old App","display":"standalone"}',
+    'windows/CMakeLists.txt': '''
+project(old_app LANGUAGES CXX)
+set(BINARY_NAME "old_app")
+''',
+    'windows/runner/main.cpp': 'window.Create(L"Old App",',
+    'windows/runner/Runner.rc': '''
+VALUE "CompanyName", "com.example"
+VALUE "FileDescription", "Old App"
+VALUE "InternalName", "old_app"
+VALUE "LegalCopyright", "Copyright (C) 2026 com.example. All rights reserved."
+VALUE "OriginalFilename", "old_app.exe"
+VALUE "ProductName", "Old App"
+''',
+  };
+
+  for (final entry in files.entries) {
+    final segments = entry.key.split('/');
+    final parent = await gateway.ensureDirectory(
+      root,
+      segments.sublist(0, segments.length - 1),
+    );
+    gateway.createdFiles['$parent/${segments.last}'] = entry.value;
+  }
+}
 
 class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   SafWorkspaceEntry? selectedDirectory = SafWorkspaceEntry(
@@ -396,9 +934,60 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   Future<bool> hasPersistedAccess(String uri) async => hasAccess;
 
   @override
-  Stream<SafWorkspaceEntry> walk(String rootUri) async* {}
+  Stream<SafWorkspaceEntry> walk(String rootUri) async* {
+    final prefix = '$rootUri/';
+    final entries = <SafWorkspaceEntry>[];
+
+    for (final entry in directories.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final relativePath = entry.key.substring(prefix.length);
+      entries.add(
+        SafWorkspaceEntry(
+          uri: entry.key,
+          name: relativePath.split('/').last,
+          isDirectory: true,
+          relativePath: relativePath,
+        ),
+      );
+    }
+
+    for (final entry in createdFiles.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final relativePath = entry.key.substring(prefix.length);
+      entries.add(
+        SafWorkspaceEntry(
+          uri: entry.key,
+          name: relativePath.split('/').last,
+          isDirectory: false,
+          relativePath: relativePath,
+          length: entry.value.length,
+        ),
+      );
+    }
+
+    for (final entry in createdBinaryFiles.entries) {
+      if (!entry.key.startsWith(prefix)) continue;
+      final relativePath = entry.key.substring(prefix.length);
+      entries.add(
+        SafWorkspaceEntry(
+          uri: entry.key,
+          name: relativePath.split('/').last,
+          isDirectory: false,
+          relativePath: relativePath,
+          length: entry.value.length,
+          mimeType: 'application/octet-stream',
+        ),
+      );
+    }
+
+    entries.sort((a, b) => a.relativePath.compareTo(b.relativePath));
+    for (final entry in entries) {
+      yield entry;
+    }
+  }
 
   final Map<String, String> createdFiles = {};
+  final Set<String> unreadableFileUris = {};
   final Map<String, Uint8List> createdBinaryFiles = {};
 
   @override
@@ -429,18 +1018,51 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   Future<String> ensureDirectory(
     String rootUri,
     List<String> pathSegments,
-  ) async =>
-      rootUri;
+  ) async {
+    var current = rootUri;
+    final traversed = <String>[];
+
+    for (final segment in pathSegments) {
+      traversed.add(segment);
+      current = '$current/$segment';
+      directories.putIfAbsent(
+        current,
+        () => SafWorkspaceEntry(
+          uri: current,
+          name: segment,
+          isDirectory: true,
+          relativePath: traversed.join('/'),
+        ),
+      );
+    }
+
+    return current;
+  }
 
   @override
-  Future<String> readText(String fileUri) async => '';
+  Future<String> readText(String fileUri) async {
+    if (unreadableFileUris.contains(fileUri)) {
+      throw StateError('Simulated text read failure: $fileUri');
+    }
+    final content = createdFiles[fileUri];
+    if (content == null) {
+      throw StateError('Text file not found: $fileUri');
+    }
+    return content;
+  }
 
   @override
   Future<void> writeText(
     String directoryUri,
     String fileName,
     String content,
-  ) async {}
+  ) async {
+    final uri = '$directoryUri/$fileName';
+    if (!createdFiles.containsKey(uri)) {
+      throw StateError('Text file not found: $uri');
+    }
+    createdFiles[uri] = content;
+  }
 
   @override
   Future<SafWorkspaceEntry> createText(
@@ -631,6 +1253,15 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
       createdBinaryFiles['$newUri${key.substring(uri.length)}'] =
           binaryUpdates[key]!;
     }
+    final unreadableUpdates = unreadableFileUris
+        .where((path) => path == uri || path.startsWith('$uri/'))
+        .toList();
+    for (final path in unreadableUpdates) {
+      unreadableFileUris.remove(path);
+      unreadableFileUris.add(
+        '$newUri${path.substring(uri.length)}',
+      );
+    }
     directories.remove(uri);
     final renamed = SafWorkspaceEntry(
       uri: newUri,
@@ -664,6 +1295,9 @@ class _FakeGateway implements SafWorkspaceGateway, SafFileManagerGateway {
     createdFiles.removeWhere(
       (path, _) => path == uri || path.startsWith('$uri/'),
     );
+    unreadableFileUris.removeWhere(
+      (path) => path == uri || path.startsWith('$uri/'),
+    );
     createdBinaryFiles.removeWhere(
       (path, _) => path == uri || path.startsWith('$uri/'),
     );
@@ -686,5 +1320,11 @@ class _MemoryPreferences implements SafProjectPreferences {
   Future<void> setString(String key, String value) async {
     if (failWrites) throw StateError('Simulated storage failure.');
     values[key] = value;
+  }
+
+  @override
+  Future<void> removeString(String key) async {
+    if (failWrites) throw StateError('Simulated storage failure.');
+    values.remove(key);
   }
 }

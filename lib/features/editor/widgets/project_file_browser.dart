@@ -14,6 +14,11 @@ class ProjectFileBrowser extends StatefulWidget {
     required this.activePath,
     required this.dirtyPaths,
     required this.onFileSelected,
+    this.rootName = '',
+    this.expandedFolders = const {},
+    this.rootExpanded = false,
+    this.onExpandedFoldersChanged,
+    this.onRootExpandedChanged,
     this.loadDirectory,
     this.refreshToken = 0,
     this.selectedPath,
@@ -31,6 +36,11 @@ class ProjectFileBrowser extends StatefulWidget {
   final String? activePath;
   final Set<String> dirtyPaths;
   final ValueChanged<String> onFileSelected;
+  final String rootName;
+  final Set<String> expandedFolders;
+  final bool rootExpanded;
+  final ValueChanged<Set<String>>? onExpandedFoldersChanged;
+  final ValueChanged<bool>? onRootExpandedChanged;
   final Future<List<EditorFileEntry>> Function(String path)? loadDirectory;
   final int refreshToken;
   final String? selectedPath;
@@ -50,6 +60,7 @@ class ProjectFileBrowser extends StatefulWidget {
 class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
   final Set<String> _expandedFolders = {};
   final Set<String> _knownFolderPaths = {};
+  bool _rootExpanded = false;
   final _TreeNode _root = _TreeNode(name: '', path: '', isDirectory: true);
 
   int _loadGeneration = 0;
@@ -59,6 +70,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
   @override
   void initState() {
     super.initState();
+    _expandedFolders.addAll(widget.expandedFolders);
+    _rootExpanded = widget.rootExpanded;
     if (_usesLazyLoading) {
       unawaited(_reloadRoot());
     } else {
@@ -69,6 +82,15 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
   @override
   void didUpdateWidget(covariant ProjectFileBrowser oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (!_samePaths(oldWidget.expandedFolders, widget.expandedFolders)) {
+      _expandedFolders
+        ..clear()
+        ..addAll(widget.expandedFolders);
+    }
+    if (oldWidget.rootExpanded != widget.rootExpanded) {
+      _rootExpanded = widget.rootExpanded;
+    }
 
     if (widget.loadDirectory != null &&
         (oldWidget.loadDirectory == null ||
@@ -82,22 +104,16 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
     }
   }
 
+  bool _samePaths(Set<String> first, Set<String> second) {
+    return first.length == second.length && first.containsAll(second);
+  }
+
   Future<void> _reloadRoot() async {
     final loader = widget.loadDirectory;
     if (loader == null) return;
 
     final generation = ++_loadGeneration;
     final expandedPathSet = <String>{..._expandedFolders};
-    var selectedPath = widget.selectedPath;
-    while (selectedPath != null && selectedPath.isNotEmpty) {
-      final separator = selectedPath.lastIndexOf('/');
-      if (separator < 0) break;
-      selectedPath = selectedPath.substring(0, separator);
-      if (selectedPath.isNotEmpty) {
-        expandedPathSet.add(selectedPath);
-      }
-    }
-
     final destinationFolderPaths = <String>{};
     var destinationPath = widget.destinationPath;
     while (destinationPath != null && destinationPath.isNotEmpty) {
@@ -344,6 +360,9 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
         _expandedFolders.add(node.path);
       }
     });
+    widget.onExpandedFoldersChanged?.call(
+      Set<String>.unmodifiable(_expandedFolders),
+    );
 
     if (!expanded &&
         _usesLazyLoading &&
@@ -386,7 +405,9 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
         );
       }
 
-      if (_root.children.isEmpty && !widget.destinationSelection) {
+      if (_root.children.isEmpty &&
+          !widget.destinationSelection &&
+          widget.rootName.trim().isEmpty) {
         return Center(
           child: Text(
             l10n?.explorerEmptyState ?? 'No files in this project',
@@ -410,11 +431,18 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
     }
 
     final root = _usesLazyLoading ? _root : _buildLegacyTree();
-    final entries = _visibleEntries(root);
+    final showNamedRoot =
+        widget.rootName.trim().isNotEmpty && !widget.destinationSelection;
+    final allEntries = _visibleEntries(root);
+    final entries = showNamedRoot && !_rootExpanded
+        ? <_ExplorerEntry>[]
+        : allEntries;
 
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 8),
-      itemCount: entries.length + (widget.destinationSelection ? 1 : 0),
+      itemCount: entries.length +
+          (widget.destinationSelection ? 1 : 0) +
+          (showNamedRoot ? 1 : 0),
       separatorBuilder: (_, _) => const SizedBox(height: 1),
       itemBuilder: (context, index) {
         if (widget.destinationSelection && index == 0) {
@@ -453,8 +481,54 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
           );
         }
 
+        if (showNamedRoot &&
+            index == (widget.destinationSelection ? 1 : 0)) {
+          return Material(
+            color: Colors.transparent,
+            child: ListTile(
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -2),
+              contentPadding: const EdgeInsetsDirectional.only(
+                start: 12,
+                end: 12,
+              ),
+              leading: Icon(
+                _rootExpanded
+                    ? Icons.folder_open_rounded
+                    : Icons.folder_rounded,
+                size: 18,
+                color: const Color(0xFFFFB36B),
+              ),
+              title: Text(
+                widget.rootName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFFD4DCE7),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              trailing: Icon(
+                _rootExpanded
+                    ? Icons.keyboard_arrow_down_rounded
+                    : Icons.keyboard_arrow_right_rounded,
+                size: 18,
+                color: const Color(0xFF9BA9B9),
+              ),
+              onTap: () {
+                final nextValue = !_rootExpanded;
+                setState(() => _rootExpanded = nextValue);
+                widget.onRootExpandedChanged?.call(nextValue);
+              },
+            ),
+          );
+        }
+
         final entry = entries[
-            index - (widget.destinationSelection ? 1 : 0)];
+            index -
+            (widget.destinationSelection ? 1 : 0) -
+            (showNamedRoot ? 1 : 0)];
         final node = entry.node;
         final isFolder = node.isDirectory;
         final path = node.path;
@@ -478,7 +552,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
             dense: true,
             visualDensity: const VisualDensity(vertical: -2),
             contentPadding: EdgeInsetsDirectional.only(
-              start: 12.0 + entry.depth * 12.0,
+              start: 12.0 +
+                  (entry.depth + (showNamedRoot ? 1 : 0)) * 12.0,
               end: 12,
             ),
             leading: Icon(

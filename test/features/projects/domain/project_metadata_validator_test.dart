@@ -11,12 +11,14 @@ void main() {
     String directoryName = 'my_flutter_app',
     String packageName = 'my_flutter_app',
     String organization = 'com.example',
+    String? dartPackageName = 'my_flutter_app',
   }) {
     return ProjectMetadata(
       displayName: displayName,
       directoryName: directoryName,
       packageName: packageName,
       organization: organization,
+      dartPackageName: dartPackageName,
     );
   }
 
@@ -62,16 +64,38 @@ void main() {
       }
     });
 
-    test('rejects invalid Dart package names', () {
+    test('rejects invalid platform package names independently', () {
       for (final value in ['', 'MyApp', 'my-app', '1app']) {
         final result = validator.validate(metadata(packageName: value));
-
-        expect(
-          result.hasError(ProjectMetadataField.packageName),
-          isTrue,
-          reason: 'Expected "$value" to be rejected.',
-        );
+        expect(result.hasError(ProjectMetadataField.packageName), isTrue);
+        expect(result.hasError(ProjectMetadataField.dartPackageName), isFalse);
       }
+    });
+
+    test('rejects invalid Dart package names independently', () {
+      for (final value in ['', 'MyApp', 'my-app', '1app']) {
+        final result = validator.validate(metadata(dartPackageName: value));
+        expect(result.hasError(ProjectMetadataField.dartPackageName), isTrue);
+        expect(result.hasError(ProjectMetadataField.packageName), isFalse);
+      }
+    });
+
+    test('allows unknown Dart package name for existing projects', () {
+      expect(validator.validate(metadata(dartPackageName: null)).isValid, isTrue);
+    });
+
+    test('requires a valid Dart package name for project creation', () {
+      expect(
+        validator.validateForCreation(metadata(dartPackageName: null))
+            .hasError(ProjectMetadataField.dartPackageName),
+        isTrue,
+      );
+      expect(
+        validator.validateForCreation(metadata(dartPackageName: 'Invalid-Name'))
+            .hasError(ProjectMetadataField.dartPackageName),
+        isTrue,
+      );
+      expect(validator.validateForCreation(metadata()).isValid, isTrue);
     });
 
     test('rejects invalid organization identifiers', () {
@@ -93,6 +117,7 @@ void main() {
           directoryName: '../app',
           packageName: 'My-App',
           organization: 'example',
+          dartPackageName: 'Invalid-Name',
         ),
       );
 

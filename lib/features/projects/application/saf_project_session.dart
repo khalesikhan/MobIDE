@@ -1,209 +1,169 @@
-import 'dart:async';
-
 import 'package:mobide_editor_engine/mobide_editor_engine.dart';
 
 import '../data/saf_project_repository.dart';
-import '../data/saf_workspace_gateway.dart';
-import 'saf_file_manager_service.dart';
 import '../../editor/application/editor_session.dart';
+import '../../editor/application/editor_file_operations.dart';
+import '../../editor/application/workspace_editor_session.dart';
+import '../../editor/data/saf_editor_file_operations.dart';
+import 'saf_file_manager_service.dart';
 
-class SafProjectSession implements EditorSession, EditorSessionPathChanges {
+/// Project wrapper using the shared workspace document and file lifecycle.
+class SafProjectSession
+    implements
+        EditorSession,
+        EditorSessionPathChanges,
+        EditorSessionFileOperations,
+        EditorSessionBatchFileOperations,
+        EditorSessionSaveAs,
+        EditorSessionFileDeletionWithUri,
+        EditorSessionFileOperationsAvailability,
+        EditorSessionDisplayName {
   SafProjectSession({
     required this.project,
     required this.workspace,
     this.fileManager,
-  }) : documentSession = WorkspaceDocumentSession(workspace: workspace);
+  }) : _delegate = WorkspaceEditorSession(
+          workspace: workspace,
+          fileOperations: fileManager == null
+              ? null
+              : SafEditorFileOperations(fileManager),
+        );
 
   final SafProjectRecord project;
+
+  @override
+  String get workspaceDisplayName => project.displayName;
+
   @override
   final EditorWorkspace workspace;
+
   final SafFileManagerService? fileManager;
-  final WorkspaceDocumentSession documentSession;
+  final WorkspaceEditorSession _delegate;
+
+  WorkspaceDocumentSession get documentSession => _delegate.documentSession;
 
   @override
-  OpenDocumentStore get openDocuments => documentSession.openDocuments;
-
-  final StreamController<Map<String, String>> _pathChanges =
-      StreamController<Map<String, String>>.broadcast(sync: true);
+  bool get hasFileOperations => _delegate.hasFileOperations;
 
   @override
-  Stream<Map<String, String>> get pathChanges => _pathChanges.stream;
+  OpenDocumentStore get openDocuments => _delegate.openDocuments;
 
   @override
-  Future<List<WorkspaceFile>> listFiles() async {
-    return documentSession.listFiles();
-  }
+  Stream<Map<String, String>> get pathChanges => _delegate.pathChanges;
 
   @override
-  Future<EditorDocument> openFile(String path) {
-    return documentSession.openFile(path);
-  }
+  Future<List<WorkspaceFile>> listFiles() => _delegate.listFiles();
+
+  @override
+  Future<EditorDocument> openFile(String path) => _delegate.openFile(path);
 
   @override
   void updateDocument(String path, EditorDocument document) {
-    documentSession.updateDocument(path, document);
+    _delegate.updateDocument(path, document);
   }
 
   @override
-  Future<void> saveFile(String path) async {
-    await documentSession.saveFile(path);
-  }
+  Future<void> saveFile(String path) => _delegate.saveFile(path);
 
   @override
-  bool isDirty(String path) => documentSession.isDirty(path);
-
-  Future<SafWorkspaceEntry> rename(
-    String path,
-    String newName,
-  ) async {
-    _ensureOpen();
-    final manager = _requireFileManager();
-
-    Map<String, String>? validatedMappings;
-    final renamed = await manager.rename(
-      path,
-      newName,
-      validatePathMappings: (mappings) {
-        _validateOpenPathMappings(mappings);
-        validatedMappings = Map.unmodifiable(mappings);
-      },
-    );
-
-    _applyPathMappings(
-      validatedMappings ??
-          {
-            WorkspaceFile(path: path).path: renamed.relativePath,
-          },
-    );
-
-    return renamed;
-  }
-
-  Future<SafWorkspaceEntry> move(
-    String sourcePath,
-    String destinationDirectoryPath,
-  ) async {
-    _ensureOpen();
-    final manager = _requireFileManager();
-
-    Map<String, String>? validatedMappings;
-    final moved = await manager.move(
-      sourcePath,
-      destinationDirectoryPath,
-      validatePathMappings: (mappings) {
-        _validateOpenPathMappings(mappings);
-        validatedMappings = Map.unmodifiable(mappings);
-      },
-    );
-
-    _applyPathMappings(
-      validatedMappings ??
-          {
-            WorkspaceFile(path: sourcePath).path: moved.relativePath,
-          },
-    );
-
-    return moved;
-  }
-
-  Future<SafFileManagerMoveResult> moveMany(
-    Iterable<String> sourcePaths,
-    String destinationDirectoryPath,
-  ) async {
-    _ensureOpen();
-    final manager = _requireFileManager();
-
-    final result = await manager.moveMany(
-      sourcePaths,
-      destinationDirectoryPath,
-      validatePathMappings: _validateOpenPathMappings,
-    );
-
-    // Apply successful mappings even when a later batch item fails.
-    _applyPathMappings(result.pathMappings);
-
-    return result;
-  }
-
-  SafFileManagerService _requireFileManager() {
-    final manager = fileManager;
-    if (manager == null) {
-      throw StateError(
-        'File manager is not available for this project.',
-      );
-    }
-    return manager;
-  }
-
-  void _ensureOpen() {
-    if (documentSession.isClosed) {
-      throw StateError('Project session is closed.');
-    }
-  }
-
-  Map<String, String> _openDocumentMappings(
-    Map<String, String> pathMappings,
-  ) {
-    return Map.unmodifiable(
-      Map<String, String>.fromEntries(
-        pathMappings.entries.where(
-          (entry) => openDocuments.isOpen(entry.key),
-        ),
-      ),
-    );
-  }
-
-  void _validateOpenPathMappings(
-    Map<String, String> pathMappings,
-  ) {
-    if (documentSession.isClosed) return;
-
-    final openMappings = _openDocumentMappings(pathMappings);
-    if (openMappings.isNotEmpty) {
-      openDocuments.validateMovePaths(openMappings);
-    }
-  }
-
-  void _applyPathMappings(
-    Map<String, String> pathMappings,
-  ) {
-    if (documentSession.isClosed) return;
-
-    final changedMappings = Map<String, String>.fromEntries(
-      pathMappings.entries.where(
-        (entry) => entry.key != entry.value,
-      ),
-    );
-    if (changedMappings.isEmpty) return;
-
-    final openMappings = _openDocumentMappings(changedMappings);
-    if (openMappings.isNotEmpty) {
-      openDocuments.movePaths(openMappings);
-    }
-
-    // Publish all filesystem changes, including closed files and directories.
-    _pathChanges.add(Map.unmodifiable(changedMappings));
-  }
+  bool isDirty(String path) => _delegate.isDirty(path);
 
   @override
   EditorDocument? closeFile(
     String path, {
     bool discardChanges = false,
   }) {
-    return documentSession.closeFile(
-      path,
-      discardChanges: discardChanges,
-    );
+    return _delegate.closeFile(path, discardChanges: discardChanges);
   }
 
   @override
-  void close({
-    bool discardChanges = false,
-  }) {
-    if (documentSession.isClosed) return;
-
-    documentSession.close(discardChanges: discardChanges);
-    unawaited(_pathChanges.close());
+  Future<List<EditorFileEntry>> listDirectory([String path = '']) {
+    return _delegate.listDirectory(path);
   }
 
+  @override
+  Future<EditorFileEntry> createDirectory(String parentPath, String name) {
+    return _delegate.createDirectory(parentPath, name);
+  }
+
+  @override
+  Future<EditorFileEntry> createFile(
+    String parentPath,
+    String name, {
+    String content = '',
+  }) {
+    return _delegate.createFile(parentPath, name, content: content);
+  }
+
+  @override
+  Future<EditorFileEntry> createFileFromDocument(
+    String parentPath,
+    String name,
+    EditorDocument document,
+  ) {
+    return _delegate.createFileFromDocument(parentPath, name, document);
+  }
+
+  @override
+  Future<EditorFileEntry> rename(String path, String newName) {
+    return _delegate.rename(path, newName);
+  }
+
+  @override
+  Future<EditorFileEntry> copy(
+    String sourcePath,
+    String destinationDirectoryPath,
+  ) {
+    return _delegate.copy(sourcePath, destinationDirectoryPath);
+  }
+
+  @override
+  Future<EditorFileEntry> move(
+    String sourcePath,
+    String destinationDirectoryPath,
+  ) {
+    return _delegate.move(sourcePath, destinationDirectoryPath);
+  }
+
+  @override
+  Future<EditorFileMoveResult> moveMany(
+    Iterable<String> sourcePaths,
+    String destinationDirectoryPath,
+  ) {
+    return _delegate.moveMany(sourcePaths, destinationDirectoryPath);
+  }
+
+  @override
+  Future<void> delete(String path) => _delegate.delete(path);
+
+  @override
+  Future<String?> deleteAndGetUri(String path) {
+    return _delegate.deleteAndGetUri(path);
+  }
+
+  @override
+  Future<EditorFileBatchResult> copyMany(
+    Iterable<String> sourcePaths,
+    String destinationDirectoryPath,
+  ) {
+    return _delegate.copyMany(sourcePaths, destinationDirectoryPath);
+  }
+
+  @override
+  Future<EditorFileBatchResult> renameMany(
+    Iterable<String> sourcePaths,
+    String baseName,
+  ) {
+    return _delegate.renameMany(sourcePaths, baseName);
+  }
+
+  @override
+  Future<EditorFileBatchResult> deleteMany(Iterable<String> sourcePaths) {
+    return _delegate.deleteMany(sourcePaths);
+  }
+
+  @override
+  void close({bool discardChanges = false}) {
+    _delegate.close(discardChanges: discardChanges);
+  }
 }

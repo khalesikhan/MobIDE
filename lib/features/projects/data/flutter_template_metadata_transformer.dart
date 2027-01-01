@@ -28,13 +28,14 @@ class FlutterTemplateMetadataTransformer {
     ValidatedTemplateArchive template,
     ProjectMetadata metadata,
   ) {
-    final validation = _validator.validate(metadata);
+    final validation = _validator.validateForCreation(metadata);
     if (!validation.isValid) {
       throw ArgumentError.value(metadata, 'metadata', 'Invalid project metadata.');
     }
 
     final displayName = metadata.displayName.trim();
     final packageName = metadata.packageName;
+    final dartPackageName = metadata.dartPackageName!;
     final organization = metadata.organization;
     final applicationId = '$organization.$packageName';
 
@@ -70,6 +71,7 @@ class FlutterTemplateMetadataTransformer {
         entry.content,
         displayName: displayName,
         packageName: packageName,
+        dartPackageName: dartPackageName,
         organization: organization,
         applicationId: applicationId,
       );
@@ -109,6 +111,7 @@ class FlutterTemplateMetadataTransformer {
     List<int> content, {
     required String displayName,
     required String packageName,
+    required String dartPackageName,
     required String organization,
     required String applicationId,
   }) {
@@ -118,7 +121,7 @@ class FlutterTemplateMetadataTransformer {
         return _encode(_replaceRequired(
           _decode(content),
           'name: $_templatePackage',
-          'name: $packageName',
+          'name: $dartPackageName',
         ));
 
       case 'android/app/build.gradle.kts':
@@ -151,6 +154,10 @@ class FlutterTemplateMetadataTransformer {
 
       case 'ios/Runner/Info.plist':
         return _encode(_replacePlistBundleName(_decode(content), displayName));
+      case 'macos/Runner/Info.plist':
+        return _encode(
+          _replaceMacOsPlistDisplayName(_decode(content), displayName),
+        );
 
       case 'ios/Runner.xcodeproj/project.pbxproj':
       case 'macos/Runner.xcodeproj/project.pbxproj':
@@ -371,6 +378,52 @@ class FlutterTemplateMetadataTransformer {
       pattern,
       (match) =>
           '${match.group(1)}${_escapeXml(displayName)}${match.group(3)}',
+    );
+  }
+
+  String _replaceMacOsPlistDisplayName(
+    String text,
+    String displayName,
+  ) {
+    final displayPattern = RegExp(
+      r'(<key>CFBundleDisplayName</key>\s*<string>)([^<]*)(</string>)',
+    );
+    final displayMatches = displayPattern.allMatches(text).toList();
+
+    if (displayMatches.length > 1) {
+      throw const FormatException(
+        'Unexpected macOS CFBundleDisplayName field count.',
+      );
+    }
+
+    if (displayMatches.length == 1) {
+      return text.replaceFirstMapped(
+        displayPattern,
+        (match) =>
+            '${match.group(1)}${_escapeXml(displayName)}${match.group(3)}',
+      );
+    }
+
+    const marker = r'$(PRODUCT_NAME)';
+    final bundlePattern = RegExp(
+      r'(<key>CFBundleName</key>\s*<string>)' +
+      RegExp.escape(marker) +
+      r'(</string>)',
+    );
+    final bundleMatches = bundlePattern.allMatches(text).toList();
+
+    if (bundleMatches.length != 1) {
+      throw const FormatException(
+        'Unexpected macOS CFBundleName field.',
+      );
+    }
+
+    return text.replaceFirstMapped(
+      bundlePattern,
+      (match) =>
+          '${match.group(1)}$marker${match.group(2)}'
+          '\n<key>CFBundleDisplayName</key>'
+          '\n<string>${_escapeXml(displayName)}</string>',
     );
   }
 

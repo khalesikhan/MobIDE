@@ -62,10 +62,15 @@ class WorkspaceEditorSession
     implements
         EditorSession,
         EditorSessionFileOperations,
-    EditorSessionBatchFileOperations,
+        EditorSessionBatchFileOperations,
+        EditorSessionSaveAs,
+        EditorSessionFileDeletionWithUri,
+        EditorSessionFileOperationsAvailability,
+        EditorSessionDisplayName,
         EditorSessionPathChanges {
   WorkspaceEditorSession({
     required this.workspace,
+    this.workspaceDisplayName = '',
     OpenDocumentStore? openDocuments,
     this.fileOperations,
   }) : documentSession = WorkspaceDocumentSession(
@@ -76,9 +81,15 @@ class WorkspaceEditorSession
   @override
   final EditorWorkspace workspace;
 
+  @override
+  final String workspaceDisplayName;
+
   final WorkspaceDocumentSession documentSession;
 
   final EditorFileOperations? fileOperations;
+
+  @override
+  bool get hasFileOperations => fileOperations != null;
 
   final StreamController<Map<String, String>> _pathChanges =
       StreamController<Map<String, String>>.broadcast(sync: true);

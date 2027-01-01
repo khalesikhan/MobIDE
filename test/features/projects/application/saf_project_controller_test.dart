@@ -49,6 +49,38 @@ void main() {
     });
   });
 
+  test('opened project receives shared SAF file operations', () async {
+    final gateway = _ControllerGateway();
+    final controller = SafProjectController(
+      repository: SafProjectRepository(
+        gateway: gateway,
+        preferences: _ControllerMemoryPreferences(),
+      ),
+    );
+    addTearDown(controller.dispose);
+
+    final project = SafProjectRecord(
+      displayName: 'My Project',
+      uri: 'content://mobide/project',
+      lastOpenedAt: DateTime.utc(2026, 12, 30),
+      hasAccess: true,
+    );
+
+    gateway.files['content://mobide/project/main.dart'] = 'void main() {}';
+
+    final session = await controller.openProject(project);
+
+    expect(session.hasFileOperations, isTrue);
+
+    final entries = await session.listDirectory();
+
+    expect(entries, hasLength(1));
+    expect(entries.single.name, 'main.dart');
+    expect(entries.single.path, 'main.dart');
+
+    session.close();
+  });
+
   test('general workspace works without SAF file operations', () async {
     final gateway = _WorkspaceOnlyGateway();
     final controller = SafProjectController(
@@ -121,6 +153,11 @@ class _ControllerMemoryPreferences implements SafProjectPreferences {
   @override
   Future<void> setString(String key, String value) async {
     _values[key] = value;
+  }
+
+  @override
+  Future<void> removeString(String key) async {
+    _values.remove(key);
   }
 }
 
@@ -326,6 +363,11 @@ class _ThrowingPreferences implements SafProjectPreferences {
 
   @override
   Future<void> setString(String key, String value) async {}
+
+  @override
+  Future<void> removeString(String key) async {
+    throw StateError('Simulated recent-project read failure.');
+  }
 }
 
 class _SuccessfulInstaller implements FlutterProjectInstaller {

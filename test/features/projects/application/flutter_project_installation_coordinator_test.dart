@@ -34,6 +34,7 @@ const _requiredFiles = <String>[
   'linux/CMakeLists.txt',
   'linux/runner/main.cc',
   'macos/Runner.xcodeproj/project.pbxproj',
+  'macos/Runner/Info.plist',
 ];
 
 ProjectMetadata _metadata({
@@ -41,12 +42,14 @@ ProjectMetadata _metadata({
   String directoryName = 'my_app',
   String packageName = 'my_app',
   String organization = 'com.example',
+  String? dartPackageName = 'my_app',
 }) {
   return ProjectMetadata(
     displayName: displayName,
     directoryName: directoryName,
     packageName: packageName,
     organization: organization,
+    dartPackageName: dartPackageName,
   );
 }
 
@@ -61,8 +64,17 @@ void main() {
       final coordinator = _coordinator(
         fileManager: fileManager,
         workspace: workspace,
-        registerRecentProject: ({required projectName, required projectUri}) async {
+        registerRecentProject: ({
+          required projectName,
+          required projectUri,
+          required folderName,
+          required organization,
+          required packageName,
+        }) async {
           expect(projectName, 'My App');
+          expect(folderName, 'my_app');
+          expect(organization, 'com.example');
+          expect(packageName, 'my_app');
           expect(fileManager.hasPath(projectUri, 'lib/main.dart'), isTrue);
           registered = true;
         },
@@ -130,6 +142,52 @@ void main() {
       expect(fileManager.createdDirectories, isEmpty);
     });
 
+    test('rejects missing Dart package metadata before loading the template',
+        () async {
+      final fileManager = _FakeFileManagerGateway();
+      final workspace = _FakeWorkspaceGateway(fileManager);
+      final source = _FakeTemplateSource();
+
+      final coordinator = _coordinator(
+        fileManager: fileManager,
+        workspace: workspace,
+        source: source,
+      );
+
+      final result = await coordinator.install(
+        _metadata(dartPackageName: null),
+        destinationDirectoryUri: _rootUri,
+      );
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error, ProjectInstallError.invalidMetadata);
+      expect(source.loadCount, 0);
+      expect(fileManager.createdDirectories, isEmpty);
+    });
+
+    test('rejects invalid Dart package metadata before loading the template',
+        () async {
+      final fileManager = _FakeFileManagerGateway();
+      final workspace = _FakeWorkspaceGateway(fileManager);
+      final source = _FakeTemplateSource();
+
+      final coordinator = _coordinator(
+        fileManager: fileManager,
+        workspace: workspace,
+        source: source,
+      );
+
+      final result = await coordinator.install(
+        _metadata(dartPackageName: 'Invalid-Name'),
+        destinationDirectoryUri: _rootUri,
+      );
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error, ProjectInstallError.invalidMetadata);
+      expect(source.loadCount, 0);
+      expect(fileManager.createdDirectories, isEmpty);
+    });
+
     test('rejects an existing project directory', () async {
       final fileManager = _FakeFileManagerGateway();
       fileManager.addDirectoryPath(_rootUri, 'my_app');
@@ -160,7 +218,13 @@ void main() {
       final coordinator = _coordinator(
         fileManager: fileManager,
         workspace: workspace,
-        registerRecentProject: ({required projectName, required projectUri}) async {
+        registerRecentProject: ({
+          required projectName,
+          required projectUri,
+          required folderName,
+          required organization,
+          required packageName,
+        }) async {
           throw StateError('Simulated recent registration failure');
         },
       );
@@ -195,8 +259,33 @@ void main() {
 
       expect(result.isSuccess, isFalse);
       expect(result.error, ProjectInstallError.storageFailure);
-      expect(result.recoveryError, isA<StateError>());
+      expect(result.recoveryError, isNotNull);
+      expect(result.recoveryError.toString(),
+          contains('Simulated extraction failure'));
+      expect(result.recoveryError.toString(),
+          contains('Simulated cleanup failure'));
       expect(await fileManager.stat('$_rootUri/my_app'), isNotNull);
+    });
+
+    test('cleans up the root when root directory creation needs recovery',
+        () async {
+      final fileManager = _FakeFileManagerGateway()
+        ..failRootCreateAfterCreate = true;
+      final workspace = _FakeWorkspaceGateway(fileManager);
+      final coordinator = _coordinator(
+        fileManager: fileManager,
+        workspace: workspace,
+      );
+
+      final result = await coordinator.install(
+        _metadata(),
+        destinationDirectoryUri: _rootUri,
+      );
+
+      expect(result.isSuccess, isFalse);
+      expect(result.error, ProjectInstallError.storageFailure);
+      expect(result.recoveryError, isNull);
+      expect(await fileManager.stat('$_rootUri/my_app'), isNull);
     });
 
     test('removes an incomplete project when extraction fails', () async {
@@ -239,7 +328,13 @@ FlutterProjectInstallationCoordinator _coordinator({
     workspaceGateway: workspace,
     fileManagerGateway: fileManager,
     registerRecentProject: registerRecentProject ??
-        ({required projectName, required projectUri}) async {},
+        ({
+          required projectName,
+          required projectUri,
+          required folderName,
+          required organization,
+          required packageName,
+        }) async {},
   );
 }
 
@@ -291,6 +386,45 @@ class _FakeTemplateExtractor implements TemplateExtractor {
     for (final path in _requiredFiles) {
       fileManager.addFilePath(destinationDirectoryUri, path);
     }
+
+    final applicationId = '${metadata.organization}.${metadata.packageName}';
+    final technicalFiles = <String, String>{
+      'pubspec.yaml': 'name: ${metadata.packageName}\n',
+      'android/app/build.gradle.kts':
+          'namespace = "$applicationId"\n'
+          'applicationId = "$applicationId"\n',
+      'android/app/src/main/AndroidManifest.xml':
+          '<manifest><application android:label="${metadata.displayName}" /></manifest>',
+      'android/app/src/main/kotlin/${metadata.organization.replaceAll('.', '/')}/${metadata.packageName}/MainActivity.kt':
+          'package $applicationId\n\nclass MainActivity\n',
+      'ios/Runner/Info.plist':
+          '<key>CFBundleName</key>\n'
+          '<string>${metadata.displayName}</string>',
+      'ios/Runner.xcodeproj/project.pbxproj':
+          List.filled(6, 'PRODUCT_BUNDLE_IDENTIFIER = $applicationId;').join('\n'),
+      'macos/Runner.xcodeproj/project.pbxproj':
+          List.filled(3, 'PRODUCT_BUNDLE_IDENTIFIER = $applicationId;').join('\n'),
+      'macos/Runner/Info.plist':
+          '<key>CFBundleName</key>\n'
+          '<string>${metadata.packageName}</string>\n'
+          '<key>CFBundleDisplayName</key>\n'
+          '<string>${metadata.displayName}</string>',
+      'linux/CMakeLists.txt':
+          'set(BINARY_NAME "${metadata.packageName}")\n'
+          'set(APPLICATION_ID "$applicationId")',
+      'macos/Runner/Configs/AppInfo.xcconfig':
+          'PRODUCT_NAME = ${metadata.packageName}\n'
+          'PRODUCT_BUNDLE_IDENTIFIER = $applicationId\n'
+          'PRODUCT_COPYRIGHT = Copyright © 2026 ${metadata.organization}. All rights reserved.',
+    };
+
+    for (final entry in technicalFiles.entries) {
+      fileManager.addFilePath(
+        destinationDirectoryUri,
+        entry.key,
+        content: entry.value,
+      );
+    }
     onProgress?.call(1);
   }
 }
@@ -302,6 +436,42 @@ class _FakeWorkspaceGateway implements SafWorkspaceGateway {
 
   @override
   Future<bool> hasPersistedAccess(String uri) async => uri == _rootUri;
+
+  @override
+  Future<String> readText(String fileUri) {
+    return fileManager.readText(fileUri);
+  }
+
+  @override
+  Stream<SafWorkspaceEntry> walk(String rootUri) async* {
+    Stream<SafWorkspaceEntry> visit(
+      String directoryUri,
+      String parentPath,
+    ) async* {
+      final children = await fileManager.listChildren(directoryUri);
+
+      for (final entry in children) {
+        final relativePath = parentPath.isEmpty
+            ? entry.name
+            : '$parentPath/${entry.name}';
+
+        final mappedEntry = SafWorkspaceEntry(
+          uri: entry.uri,
+          name: entry.name,
+          isDirectory: entry.isDirectory,
+          relativePath: relativePath,
+        );
+
+        yield mappedEntry;
+
+        if (entry.isDirectory) {
+          yield* visit(entry.uri, relativePath);
+        }
+      }
+    }
+
+    yield* visit(rootUri, '');
+  }
 
   @override
   Future<SafWorkspaceEntry?> child(
@@ -347,8 +517,11 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
   };
 
   final List<String> createdDirectories = [];
+  final Map<String, String> fileContents = {};
+  final Set<String> unreadableFileUris = {};
   bool failDelete = false;
   bool failCreateFileBytes = false;
+  bool failRootCreateAfterCreate = false;
 
   SafWorkspaceEntry _addEntry(
     String parentUri,
@@ -401,7 +574,11 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
     }
   }
 
-  void addFilePath(String rootUri, String path) {
+  void addFilePath(
+    String rootUri,
+    String path, {
+    String content = '',
+  }) {
     final segments = path.split('/');
     final fileName = segments.removeLast();
     if (segments.isNotEmpty) {
@@ -414,7 +591,35 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
       parentUri = childUri;
     }
 
-    _addEntry(parentUri, fileName, isDirectory: false);
+    String? existingUri;
+    for (final uri in _children[parentUri] ?? const <String>[]) {
+      if (_entries[uri]?.name == fileName) {
+        existingUri = uri;
+        break;
+      }
+    }
+
+    if (existingUri != null) {
+      final existing = _entries[existingUri]!;
+      if (existing.isDirectory) {
+        throw StateError('A directory blocks file path: $path');
+      }
+      fileContents[existingUri] = content;
+      return;
+    }
+
+    final entry = _addEntry(parentUri, fileName, isDirectory: false);
+    fileContents[entry.uri] = content;
+  }
+
+  Future<String> readText(String fileUri) async {
+    if (unreadableFileUris.contains(fileUri)) {
+      throw StateError('Simulated file read failure: $fileUri');
+    }
+    if (!fileContents.containsKey(fileUri)) {
+      throw StateError('File content not found: $fileUri');
+    }
+    return fileContents[fileUri]!;
   }
 
   bool hasPath(String rootUri, String path) {
@@ -450,6 +655,14 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
       isDirectory: true,
     );
     createdDirectories.add(entry.uri);
+    if (parentUri == _rootUri && failRootCreateAfterCreate) {
+      throw SafGatewayRecoveryException(
+        operation: 'createDirectory',
+        recoveryUri: entry.uri,
+        operationError: StateError('Simulated root creation failure'),
+        recoveryError: StateError('Simulated root cleanup failure'),
+      );
+    }
     return entry;
   }
 
@@ -493,6 +706,8 @@ class _FakeFileManagerGateway implements SafFileManagerGateway {
 
     _entries.remove(uri);
     _children.remove(uri);
+    fileContents.remove(uri);
+    unreadableFileUris.remove(uri);
 
     for (final siblings in _children.values) {
       siblings.remove(uri);

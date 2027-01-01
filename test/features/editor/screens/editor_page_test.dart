@@ -47,7 +47,7 @@ void main() {
     (tester) async {
       final session = SafProjectSession(
         project: SafProjectRecord(
-          name: 'MobIDE Test',
+          displayName: 'MobIDE Test',
           uri: 'content://mobide/injected-session',
           lastOpenedAt: DateTime(2026, 1, 1),
           hasAccess: true,
@@ -106,7 +106,7 @@ void main() {
 
       final session = SafProjectSession(
         project: SafProjectRecord(
-          name: 'MobIDE Test',
+          displayName: 'MobIDE Test',
           uri: 'content://mobide/test',
           lastOpenedAt: DateTime(2026, 1, 1),
           hasAccess: true,
@@ -2429,6 +2429,11 @@ class _EditorPageMemoryPreferences implements SafProjectPreferences {
   @override
   Future<void> setString(String key, String value) async {
     _values[key] = value;
+  }
+
+  @override
+  Future<void> removeString(String key) async {
+    _values.remove(key);
   }
 }
 

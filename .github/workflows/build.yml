@@ -115,6 +115,7 @@ jobs:
               "linux/CMakeLists.txt",
               "linux/runner/main.cc",
               "macos/Runner.xcodeproj/project.pbxproj",
+              "macos/Runner/Info.plist",
           ]
 
           missing = [item for item in required if not (root / item).is_file()]
@@ -255,6 +256,7 @@ jobs:
           flutter pub add flutter_localizations --sdk=flutter
           flutter pub add material_ui
           flutter pub add intl
+          flutter pub add yaml
           flutter pub add archive:^4.7.1
           flutter pub add shared_preferences
           flutter pub add saf:^2.1.2

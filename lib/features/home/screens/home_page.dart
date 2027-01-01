@@ -12,6 +12,7 @@ import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
 import '../../projects/domain/flutter_project_installation.dart';
 import '../../projects/domain/project_metadata_validator.dart';
+import '../../projects/screens/platform_selection_page.dart';
 import '../../settings/screens/settings_page.dart';
 
 class HomePage extends StatelessWidget {
@@ -485,7 +486,17 @@ class HomePage extends StatelessWidget {
     AppLocalizations l10n,
   ) {
     return TextButton.icon(
-      onPressed: () => _startNewProject(context),
+      onPressed: () async {
+        final platform =
+            await Navigator.of(context).push<DevelopmentPlatform>(
+          MaterialPageRoute<DevelopmentPlatform>(
+            builder: (_) => const PlatformSelectionPage(),
+          ),
+        );
+        if (platform == DevelopmentPlatform.flutter && context.mounted) {
+          await _startNewProject(context);
+        }
+      },
       icon: const Icon(Icons.add, color: AppColors.orange),
       label: Text(
         l10n.newProject,
@@ -499,10 +510,12 @@ class HomePage extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final displayNameController = TextEditingController();
     final directoryNameController = TextEditingController();
+    final packageNameController = TextEditingController();
     final organizationController =
         TextEditingController(text: 'com.example');
 
     var directoryNameEdited = false;
+    var packageNameEdited = false;
     SafWorkspaceEntry? selectedLocation;
     ProjectInstallResult? result;
 
@@ -546,7 +559,7 @@ class HomePage extends StatelessWidget {
               final metadata = ProjectMetadata(
                 displayName: displayNameController.text.trim(),
                 directoryName: directoryNameController.text.trim(),
-                packageName: directoryNameController.text.trim(),
+                packageName: packageNameController.text.trim(),
                 organization: organization,
               );
 
@@ -629,6 +642,14 @@ class HomePage extends StatelessWidget {
                                 offset: directoryNameController.text.length,
                               );
                             }
+                            if (!packageNameEdited) {
+                              packageNameController.text =
+                                  _suggestProjectDirectoryName(value);
+                              packageNameController.selection =
+                                  TextSelection.collapsed(
+                                offset: packageNameController.text.length,
+                              );
+                            }
                             setDialogState(() { installError = null; });
                           },
                         ),
@@ -644,6 +665,21 @@ class HomePage extends StatelessWidget {
                           ),
                           onChanged: (_) {
                             directoryNameEdited = true;
+                            setDialogState(() { installError = null; });
+                          },
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: packageNameController,
+                          enabled: !isInstalling,
+                          maxLength: 50,
+                          decoration: InputDecoration(
+                            labelText: l10n.packageName,
+                            hintText: l10n.packageNameHint,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) {
+                            packageNameEdited = true;
                             setDialogState(() { installError = null; });
                           },
                         ),
@@ -815,6 +851,7 @@ class HomePage extends StatelessWidget {
     } finally {
       displayNameController.dispose();
       directoryNameController.dispose();
+      packageNameController.dispose();
       organizationController.dispose();
     }
 
@@ -831,7 +868,11 @@ class HomePage extends StatelessWidget {
     }
 
     final project = SafProjectRecord(
-      name: projectName,
+      displayName: projectName,
+      folderName: result.folderName ??
+          projectUri.split('/').where((part) => part.isNotEmpty).last,
+      organization: result.organization,
+      packageName: result.packageName,
       uri: projectUri,
       lastOpenedAt: DateTime.now(),
       hasAccess: true,
@@ -853,7 +894,6 @@ class HomePage extends StatelessWidget {
     SafProjectRecord project,
   ) async {
     SafProjectSession? session;
-    var ownershipTransferred = false;
 
     try {
       session = await projectController.openProject(project);
@@ -866,13 +906,13 @@ class HomePage extends StatelessWidget {
         MaterialPageRoute<void>(
           builder: (_) => EditorPage(
             session: session!,
+            workspaceController: projectController,
             initialPath: initialPath,
             initialDocument: document,
           ),
         ),
       );
 
-      ownershipTransferred = true;
       await navigation;
     } catch (_) {
       if (context.mounted) {
@@ -882,7 +922,7 @@ class HomePage extends StatelessWidget {
         );
       }
     } finally {
-      if (!ownershipTransferred && session != null) {
+      if (session != null) {
         session.close(discardChanges: true);
       }
     }
@@ -904,14 +944,14 @@ class HomePage extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     switch (action) {
       case 'edit':
-        await _showProjectNameDialog(context, project, isRename: false);
+        await _showProjectInfoDialog(context, project);
         break;
       case 'rename':
         if (!project.hasAccess) {
           _showProjectMessage(context, l10n.projectActionFailed);
           return;
         }
-        await _showProjectNameDialog(context, project, isRename: true);
+        await _showProjectFolderRenameDialog(context, project);
         break;
       case 'remove_recent':
         final confirmed = await showDialog<bool>(
@@ -1067,34 +1107,185 @@ class HomePage extends StatelessWidget {
     }
   }
 
-  Future<void> _showProjectNameDialog(
+  Future<void> _showProjectInfoDialog(
     BuildContext context,
-    SafProjectRecord project, {
-    required bool isRename,
-  }) async {
+    SafProjectRecord project,
+  ) async {
     final l10n = AppLocalizations.of(context)!;
-    final nameController = TextEditingController(text: project.name);
+    final displayNameController =
+        TextEditingController(text: project.displayName);
+    final organizationController =
+        TextEditingController(text: project.organization ?? '');
+    final packageNameController =
+        TextEditingController(text: project.packageName ?? '');
+    final folderNameController =
+        TextEditingController(text: project.folderName);
+
+    String packageId() {
+      final organization = organizationController.text.trim();
+      final packageName = packageNameController.text.trim();
+      if (organization.isEmpty || packageName.isEmpty) return '';
+      return '$organization.$packageName';
+    }
+
+    final packageIdController = TextEditingController(text: packageId());
+
+    final result = await showDialog<ProjectMetadata>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(l10n.projectMenuEditInfo),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: displayNameController,
+                    autofocus: true,
+                    maxLength: 50,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: InputDecoration(
+                      labelText: l10n.projectDisplayName,
+                      hintText: l10n.enterProjectDisplayName,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    enabled: false,
+                    controller: folderNameController,
+                    decoration: InputDecoration(
+                      labelText: l10n.projectFolderName,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: organizationController,
+                    maxLength: 255,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.organization,
+                      hintText: l10n.organizationHint,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      packageIdController.text = packageId();
+                      setDialogState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: packageNameController,
+                    maxLength: 50,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.packageName,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) {
+                      packageIdController.text = packageId();
+                      setDialogState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    enabled: false,
+                    controller: packageIdController,
+                    decoration: InputDecoration(
+                      labelText: l10n.projectPackageId,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: Text(l10n.cancel),
+            ),
+            TextButton(
+              onPressed: () {
+                final metadata = ProjectMetadata(
+                  displayName: displayNameController.text.trim(),
+                  directoryName: project.folderName,
+                  organization: organizationController.text.trim(),
+                  packageName: packageNameController.text.trim(),
+                );
+                final validation =
+                    const ProjectMetadataValidator().validate(metadata);
+                if (!validation.isValid) {
+                  _showProjectMessage(
+                    context,
+                    l10n.invalidProjectMetadata,
+                  );
+                  return;
+                }
+                Navigator.pop(dialogContext, metadata);
+              },
+              child: Text(l10n.saveChanges),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    displayNameController.dispose();
+    organizationController.dispose();
+    packageNameController.dispose();
+    folderNameController.dispose();
+    packageIdController.dispose();
+
+    if (result == null || !context.mounted) return;
+    try {
+      await projectController.updateProjectInfo(
+        project.uri,
+        displayName: result.displayName,
+        organization: result.organization,
+        packageName: result.packageName,
+      );
+      if (!context.mounted) return;
+      _showProjectMessage(context, l10n.projectInfoSaved);
+    } catch (_) {
+      if (!context.mounted) return;
+      _showProjectMessage(context, l10n.projectActionFailed);
+    }
+  }
+
+  Future<void> _showProjectFolderRenameDialog(
+    BuildContext context,
+    SafProjectRecord project,
+  ) async {
+    final l10n = AppLocalizations.of(context)!;
+    final nameController =
+        TextEditingController(text: project.folderName);
     final result = await showDialog<String>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        title: Text(
-          isRename ? l10n.projectMenuRename : l10n.projectMenuEditInfo,
-        ),
+        title: Text(l10n.projectMenuRename),
         content: SizedBox(
           width: 420,
           child: TextField(
             controller: nameController,
             autofocus: true,
             maxLength: 50,
-            textCapitalization: TextCapitalization.words,
+            autocorrect: false,
+            enableSuggestions: false,
             decoration: InputDecoration(
-              labelText: l10n.projectName,
-              hintText: l10n.enterProjectName,
+              labelText: l10n.projectFolderName,
+              hintText: l10n.enterProjectDirectoryName,
               border: const OutlineInputBorder(),
             ),
             onSubmitted: (value) {
-              if (value.trim().isNotEmpty) {
-                Navigator.pop(dialogContext, value.trim());
+              final name = value.trim();
+              if (name.isNotEmpty) {
+                Navigator.pop(dialogContext, name);
               }
             },
           ),
@@ -1120,16 +1311,9 @@ class HomePage extends StatelessWidget {
 
     if (result == null || !context.mounted) return;
     try {
-      if (isRename) {
-        await projectController.renameProject(project.uri, result);
-      } else {
-        await projectController.updateProjectInfo(project.uri, result);
-      }
+      await projectController.renameProject(project.uri, result);
       if (!context.mounted) return;
-      _showProjectMessage(
-        context,
-        isRename ? l10n.projectRenameSuccess : l10n.projectInfoSaved,
-      );
+      _showProjectMessage(context, l10n.projectRenameSuccess);
     } catch (_) {
       if (!context.mounted) return;
       _showProjectMessage(context, l10n.projectActionFailed);
@@ -1147,7 +1331,6 @@ class HomePage extends StatelessWidget {
     SafProjectRecord project,
   ) async {
     SafProjectSession? session;
-    var ownershipTransferred = false;
 
     try {
       session = await projectController.openProject(project);
@@ -1187,13 +1370,13 @@ class HomePage extends StatelessWidget {
         MaterialPageRoute(
           builder: (_) => EditorPage(
             session: session!,
+            workspaceController: projectController,
             initialPath: file.path,
             initialDocument: document,
           ),
         ),
       );
 
-      ownershipTransferred = true;
       await navigation;
     } catch (error) {
       if (context.mounted) {
@@ -1202,7 +1385,7 @@ class HomePage extends StatelessWidget {
         );
       }
     } finally {
-      if (!ownershipTransferred && session != null) {
+      if (session != null) {
         session.close(discardChanges: true);
       }
     }

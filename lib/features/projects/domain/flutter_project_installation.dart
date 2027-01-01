@@ -7,12 +7,15 @@ class ProjectMetadata {
     required this.directoryName,
     required this.packageName,
     required this.organization,
+    this.dartPackageName,
   });
 
   final String displayName;
   final String directoryName;
   final String packageName;
   final String organization;
+  /// Dart package name stored in pubspec.yaml; null when unknown.
+  final String? dartPackageName;
 }
 
 /// Stable installation error codes.
@@ -35,7 +38,10 @@ class ProjectInstallResult {
   const ProjectInstallResult.success({
     required this.projectName,
     required this.projectUri,
-      this.mediaScanProtectionWarning = false,
+    this.folderName,
+    this.organization,
+    this.packageName,
+    this.mediaScanProtectionWarning = false,
   }) : error = null,
        recoveryError = null;
 
@@ -44,10 +50,16 @@ class ProjectInstallResult {
     this.recoveryError,
   })  : projectName = null,
         projectUri = null,
-          mediaScanProtectionWarning = false;
+        folderName = null,
+        organization = null,
+        packageName = null,
+        mediaScanProtectionWarning = false;
 
   final String? projectName;
   final String? projectUri;
+  final String? folderName;
+  final String? organization;
+  final String? packageName;
   final ProjectInstallError? error;
 
   /// Non-null when cleanup also failed after an installation error.

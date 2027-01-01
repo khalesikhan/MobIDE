@@ -6,11 +6,16 @@ import '../data/saf_workspace_gateway.dart';
 import '../domain/flutter_project_installation.dart';
 import '../domain/flutter_template_validator.dart';
 import '../domain/project_metadata_validator.dart';
+import '../domain/project_technical_metadata.dart';
 import '../domain/template_extraction.dart';
 
 typedef ProjectRecentRegistrar = Future<void> Function({
   required String projectName,
   required String projectUri,
+  required String folderName,
+  required String organization,
+  required String packageName,
+  ProjectTechnicalMetadata? technicalMetadata,
 });
 
 /// Coordinates validation, extraction, verification and recent registration.
@@ -65,6 +70,7 @@ class FlutterProjectInstallationCoordinator
     'linux/CMakeLists.txt',
     'linux/runner/main.cc',
     'macos/Runner.xcodeproj/project.pbxproj',
+    'macos/Runner/Info.plist',
   };
 
   @override
@@ -75,7 +81,7 @@ class FlutterProjectInstallationCoordinator
   }) async {
     void report(double value) => onProgress?.call(value);
 
-    if (!_metadataValidator.validate(metadata).isValid) {
+    if (!_metadataValidator.validateForCreation(metadata).isValid) {
       return const ProjectInstallResult.failure(
         ProjectInstallError.invalidMetadata,
       );
@@ -197,6 +203,10 @@ class FlutterProjectInstallationCoordinator
         await _registerRecentProject(
           projectName: metadata.displayName.trim(),
           projectUri: createdDirectory.uri,
+          folderName: metadata.directoryName,
+          organization: metadata.organization,
+          packageName: metadata.packageName,
+          technicalMetadata: null,
         );
       } catch (_) {
         throw const _InstallationFailure(
@@ -208,6 +218,9 @@ class FlutterProjectInstallationCoordinator
       return ProjectInstallResult.success(
         projectName: metadata.displayName.trim(),
         projectUri: createdDirectory.uri,
+        folderName: metadata.directoryName,
+        organization: metadata.organization,
+        packageName: metadata.packageName,
         mediaScanProtectionWarning: !mediaScanProtectionApplied,
       );
     } catch (error) {
@@ -215,11 +228,20 @@ class FlutterProjectInstallationCoordinator
           ? error.error
           : ProjectInstallError.storageFailure;
 
-      final recoveryError = error is SafGatewayRecoveryException
-          ? error
-          : createdDirectory == null
-              ? null
-              : await _cleanupProject(createdDirectory.uri);
+      final cleanupUri = createdDirectory?.uri ??
+          (error is SafGatewayRecoveryException &&
+                  error.operation == 'createDirectory'
+              ? error.recoveryUri
+              : null);
+      final cleanupError = cleanupUri == null
+          ? null
+          : await _cleanupProject(cleanupUri);
+      final recoveryError = cleanupError == null
+          ? null
+          : _ProjectInstallRecoveryException(
+              operationError: error,
+              recoveryError: cleanupError,
+            );
 
       return ProjectInstallResult.failure(
         failure,
@@ -341,4 +363,19 @@ class _InstallationFailure implements Exception {
   const _InstallationFailure(this.error);
 
   final ProjectInstallError error;
+}
+
+class _ProjectInstallRecoveryException implements Exception {
+  const _ProjectInstallRecoveryException({
+    required this.operationError,
+    required this.recoveryError,
+  });
+
+  final Object operationError;
+  final Object recoveryError;
+
+  @override
+  String toString() =>
+      'Installation failed: $operationError; project cleanup also failed: '
+      '$recoveryError';
 }

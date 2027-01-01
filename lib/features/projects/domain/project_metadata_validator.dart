@@ -1,4 +1,5 @@
 import 'flutter_project_installation.dart';
+import 'dart_package_name_validator.dart';
 
 /// Identifies the metadata field that failed validation.
 enum ProjectMetadataField {
@@ -6,6 +7,7 @@ enum ProjectMetadataField {
   directoryName,
   packageName,
   organization,
+  dartPackageName,
 }
 
 /// Contains field-level validation results without UI-specific messages.
@@ -27,12 +29,26 @@ class ProjectMetadataValidator {
   static final RegExp _controlCharacters = RegExp(r'[\x00-\x1F\x7F]');
   static final RegExp _directoryNamePattern =
       RegExp(r'^[A-Za-z0-9][A-Za-z0-9._-]{0,49}$');
-  static final RegExp _packageNamePattern =
-      RegExp(r'^[a-z][a-z0-9_]*$');
   static final RegExp _organizationSegmentPattern =
+      RegExp(r'^[a-z][a-z0-9_]*$');
+  static final RegExp _packageNamePattern =
       RegExp(r'^[a-z][a-z0-9_]*$');
 
   ProjectMetadataValidationResult validate(ProjectMetadata metadata) {
+    return _validate(metadata, requireDartPackageName: false);
+  }
+
+  /// Validates all fields required to create a new Flutter project.
+  ProjectMetadataValidationResult validateForCreation(
+    ProjectMetadata metadata,
+  ) {
+    return _validate(metadata, requireDartPackageName: true);
+  }
+
+  ProjectMetadataValidationResult _validate(
+    ProjectMetadata metadata, {
+    required bool requireDartPackageName,
+  }) {
     final invalidFields = <ProjectMetadataField>{};
 
     if (!_isValidDisplayName(metadata.displayName)) {
@@ -49,6 +65,12 @@ class ProjectMetadataValidator {
 
     if (!_isValidOrganization(metadata.organization)) {
       invalidFields.add(ProjectMetadataField.organization);
+    }
+    final dartPackageName = metadata.dartPackageName;
+    if ((requireDartPackageName && dartPackageName == null) ||
+        (dartPackageName != null &&
+            !_isValidDartPackageName(dartPackageName))) {
+      invalidFields.add(ProjectMetadataField.dartPackageName);
     }
 
     return ProjectMetadataValidationResult._(invalidFields);
@@ -73,6 +95,11 @@ class ProjectMetadataValidator {
   bool _isValidPackageName(String value) {
     return value.length <= 50 &&
         _packageNamePattern.hasMatch(value);
+  }
+
+  bool _isValidDartPackageName(String value) {
+    return value.length <= 50 &&
+        DartPackageNameValidator.isValid(value);
   }
 
   bool _isValidOrganization(String value) {

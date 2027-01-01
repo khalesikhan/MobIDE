@@ -91,6 +91,34 @@ void main() {
     );
   });
 
+  test('copies an entry using the requested destination name', () async {
+    final copied = await operations.copyAs(
+      'README.md',
+      'lib',
+      'PROJECT_README.md',
+    );
+
+    expect(copied.path, 'lib/PROJECT_README.md');
+    expect(copied.name, 'PROJECT_README.md');
+
+    final entries = await operations.listDirectory('lib');
+    expect(
+      entries.map((entry) => entry.name).toList(),
+      containsAll(['main.dart', 'PROJECT_README.md']),
+    );
+    expect(
+      (await operations.listDirectory('')).map((entry) => entry.name),
+      contains('README.md'),
+    );
+  });
+
+  test('deletes an entry and returns its exact SAF URI', () async {
+    final deletedUri = await operations.deleteAndGetUri('lib/main.dart');
+
+    expect(deletedUri, '${_FakeSafFileManagerGateway.rootUri}/lib/main.dart');
+    expect(await operations.listDirectory('lib'), isEmpty);
+  });
+
   test('forwards rename path mappings to the validation callback', () async {
     Map<String, String>? receivedMappings;
 
@@ -150,7 +178,8 @@ void main() {
   });
 }
 
-class _FakeSafFileManagerGateway implements SafFileManagerGateway {
+class _FakeSafFileManagerGateway
+    implements SafFileManagerGateway, SafWorkspaceCopyWithNameGateway {
   _FakeSafFileManagerGateway(Map<String, _FakeNode> initialNodes)
       : _nodes = Map<String, _FakeNode>.of(initialNodes);
 
@@ -339,6 +368,30 @@ class _FakeSafFileManagerGateway implements SafFileManagerGateway {
       _nodes[target] = node.copy();
     }
 
+    return _entry(destination);
+  }
+
+  @override
+  Future<SafWorkspaceEntry> copyAs(
+    String uri,
+    String destinationDirectoryUri,
+    String destinationName,
+  ) async {
+    final source = _pathFor(uri);
+    final destinationDirectory = _pathFor(destinationDirectoryUri);
+    _requireDirectory(destinationDirectory);
+
+    final destination = _join(destinationDirectory, destinationName);
+    _requireAvailable(destination);
+
+    for (final path in _subtree(source)) {
+      final suffix = path.substring(source.length);
+      final target = '$destination$suffix';
+      final node = _nodes[path]!;
+      _nodes[target] = node.copy();
+    }
+
+    _nodes[destination]!.name = destinationName;
     return _entry(destination);
   }
 

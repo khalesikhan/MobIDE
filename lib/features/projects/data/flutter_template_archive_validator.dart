@@ -26,6 +26,7 @@ class FlutterTemplateArchiveValidator implements FlutterTemplateValidator {
     'linux/CMakeLists.txt',
     'linux/runner/main.cc',
     'macos/Runner.xcodeproj/project.pbxproj',
+    'macos/Runner/Info.plist',
   };
 
   static const Set<String> _requiredDirectories = {

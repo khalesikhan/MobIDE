@@ -326,10 +326,22 @@ class PluginSafWorkspaceGateway
     );
 
     if (created.name != fileName) {
-      await _saf.delete(created.uri);
-      throw StateError(
+      final operationError = StateError(
         'The storage provider changed the requested file name.',
       );
+
+      try {
+        await _saf.delete(created.uri);
+      } catch (recoveryError) {
+        throw SafGatewayRecoveryException(
+          operation: 'createText',
+          recoveryUri: created.uri,
+          operationError: operationError,
+          recoveryError: recoveryError,
+        );
+      }
+
+      throw operationError;
     }
 
     return _mapDocument(created, relativePath: fileName);

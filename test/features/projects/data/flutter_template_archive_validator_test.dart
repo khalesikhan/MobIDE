@@ -23,6 +23,7 @@ void main() {
     'linux/CMakeLists.txt',
     'linux/runner/main.cc',
     'macos/Runner.xcodeproj/project.pbxproj',
+    'macos/Runner/Info.plist',
   ];
 
   Uint8List createZip({

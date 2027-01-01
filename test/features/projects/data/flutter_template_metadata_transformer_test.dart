@@ -15,12 +15,14 @@ void main() {
     String directoryName = 'my_new_app',
     String packageName = 'my_new_app',
     String organization = 'org.example',
+    String dartPackageName = 'my_dart_app',
   }) {
     return ProjectMetadata(
       displayName: displayName,
       directoryName: directoryName,
       packageName: packageName,
       organization: organization,
+      dartPackageName: dartPackageName,
     );
   }
 
@@ -34,6 +36,22 @@ void main() {
   }
 
   group('FlutterTemplateMetadataTransformer', () {
+    test('uses Dart package name in pubspec independently', () {
+      final input = archive([
+        ValidatedTemplateEntry.file(
+          path: 'pubspec.yaml',
+          content: utf8.encode('name: mobide_template\n'),
+        ),
+      ]);
+
+      final result = transformer.transform(
+        input,
+        metadata(packageName: 'platform_name', dartPackageName: 'dart_name'),
+      );
+
+      expect(contentOf(result, 'pubspec.yaml'), 'name: dart_name\n');
+    });
+
     test('updates only CFBundleName in iOS Info.plist', () {
       final input = archive([
         ValidatedTemplateEntry.file(
@@ -52,6 +70,34 @@ void main() {
 
       expect(output, contains('<string>Mobide Template</string>'));
       expect(output, contains('<string>My New App</string>'));
+    });
+
+    test('adds macOS display name without changing CFBundleName', () {
+      final input = archive([
+        ValidatedTemplateEntry.file(
+          path: 'macos/Runner/Info.plist',
+          content: utf8.encode(
+            '<key>CFBundleName</key>\n'
+            '<string>$(PRODUCT_NAME)</string>\n',
+          ),
+        ),
+      ]);
+
+      final result = transformer.transform(input, metadata());
+      final output = contentOf(result, 'macos/Runner/Info.plist');
+
+      expect(
+        output,
+        contains(
+          '<key>CFBundleName</key>\n<string>$(PRODUCT_NAME)</string>',
+        ),
+      );
+      expect(
+        output,
+        contains(
+          '<key>CFBundleDisplayName</key>\n<string>My New App</string>',
+        ),
+      );
     });
 
     test('updates all iOS Xcode identifiers and preserves test suffixes', () {
