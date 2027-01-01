@@ -127,7 +127,11 @@
   "commentUncommentTooltip": "Comment / Uncomment",
   "platformNoResults": "No platforms found",
   "packageName": "Package Name",
-  "packageNameHint": "Enter a Dart package name",
+  "packageNameHint": "Lowercase platform package segment",
+  "advancedSettings": "Advanced settings",
+  "dartPackageName": "Dart Package Name",
+  "dartPackageNameHint": "Lowercase letters, numbers and underscores",
+  "projectTechnicalMetadataUnavailable": "Not available because the existing technical value is unknown or cannot be changed safely.",
   "projectFolderName": "Folder name",
   "projectPackageId": "Package ID"
 }

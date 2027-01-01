@@ -80,4 +80,147 @@ class ProjectMetadataExtractionResult {
       );
 
   bool get isSuccessful => !hasErrors;
+
+  Map<String, Object?> toJson() => {
+        'metadata': {
+          'dartPackageName': metadata.dartPackageName,
+          'androidNamespace': metadata.androidNamespace,
+          'androidApplicationId': metadata.androidApplicationId,
+          'kotlinPackage': metadata.kotlinPackage,
+          'kotlinSourcePath': metadata.kotlinSourcePath,
+          'iosBundleIdentifier': metadata.iosBundleIdentifier,
+          'macosBundleIdentifier': metadata.macosBundleIdentifier,
+          'linuxApplicationId': metadata.linuxApplicationId,
+        },
+        'fileResults': [
+          for (final file in fileResults)
+            {
+              'path': file.path,
+              'status': file.status.name,
+              'issueCode': file.issueCode?.name,
+            },
+        ],
+        'issues': [
+          for (final issue in issues)
+            {
+              'code': issue.code.name,
+              'severity': issue.severity.name,
+              'filePath': issue.filePath,
+            },
+        ],
+        'isComplete': isComplete,
+      };
+
+  static ProjectMetadataExtractionResult? fromJson(Object? value) {
+    if (value is! Map) return null;
+    try {
+      final map = Map<String, dynamic>.from(value);
+      final rawMetadata = map['metadata'];
+      final rawFiles = map['fileResults'];
+      final rawIssues = map['issues'];
+      final complete = map['isComplete'];
+      if (rawMetadata is! Map ||
+          rawFiles is! List ||
+          rawIssues is! List ||
+          complete is! bool) {
+        return null;
+      }
+
+      final metadataMap = Map<String, dynamic>.from(rawMetadata);
+      const metadataKeys = [
+        'dartPackageName',
+        'androidNamespace',
+        'androidApplicationId',
+        'kotlinPackage',
+        'kotlinSourcePath',
+        'iosBundleIdentifier',
+        'macosBundleIdentifier',
+        'linuxApplicationId',
+      ];
+      for (final key in metadataKeys) {
+        if (metadataMap[key] != null && metadataMap[key] is! String) {
+          return null;
+        }
+      }
+
+      T? enumValue<T extends Enum>(Iterable<T> values, String name) {
+        for (final item in values) {
+          if (item.name == name) return item;
+        }
+        return null;
+      }
+
+      final files = <ProjectMetadataFileResult>[];
+      for (final rawFile in rawFiles) {
+        if (rawFile is! Map) return null;
+        final file = Map<String, dynamic>.from(rawFile);
+        final path = file['path'];
+        final statusName = file['status'];
+        final issueName = file['issueCode'];
+        if (path is! String || statusName is! String) return null;
+        final status = enumValue(ProjectMetadataFileStatus.values, statusName);
+        if (status == null) return null;
+        ProjectMetadataExtractionIssueCode? issueCode;
+        if (issueName != null) {
+          if (issueName is! String) return null;
+          issueCode = enumValue(
+            ProjectMetadataExtractionIssueCode.values,
+            issueName,
+          );
+          if (issueCode == null) return null;
+        }
+        files.add(ProjectMetadataFileResult(
+          path: path,
+          status: status,
+          issueCode: issueCode,
+        ));
+      }
+
+      final issues = <ProjectMetadataExtractionIssue>[];
+      for (final rawIssue in rawIssues) {
+        if (rawIssue is! Map) return null;
+        final issue = Map<String, dynamic>.from(rawIssue);
+        final codeName = issue['code'];
+        final severityName = issue['severity'];
+        final filePath = issue['filePath'];
+        if (codeName is! String ||
+            severityName is! String ||
+            (filePath != null && filePath is! String)) {
+          return null;
+        }
+        final code = enumValue(
+          ProjectMetadataExtractionIssueCode.values,
+          codeName,
+        );
+        final severity = enumValue(
+          ProjectMetadataIssueSeverity.values,
+          severityName,
+        );
+        if (code == null || severity == null) return null;
+        issues.add(ProjectMetadataExtractionIssue(
+          code: code,
+          severity: severity,
+          filePath: filePath as String?,
+        ));
+      }
+
+      return ProjectMetadataExtractionResult(
+        metadata: ProjectTechnicalMetadata(
+          dartPackageName: metadataMap['dartPackageName'] as String?,
+          androidNamespace: metadataMap['androidNamespace'] as String?,
+          androidApplicationId: metadataMap['androidApplicationId'] as String?,
+          kotlinPackage: metadataMap['kotlinPackage'] as String?,
+          kotlinSourcePath: metadataMap['kotlinSourcePath'] as String?,
+          iosBundleIdentifier: metadataMap['iosBundleIdentifier'] as String?,
+          macosBundleIdentifier: metadataMap['macosBundleIdentifier'] as String?,
+          linuxApplicationId: metadataMap['linuxApplicationId'] as String?,
+        ),
+        fileResults: files,
+        issues: issues,
+        isComplete: complete,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }

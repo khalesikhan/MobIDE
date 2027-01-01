@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 
 import '../data/saf_project_repository.dart';
+import '../domain/project_technical_metadata_update.dart';
 import '../data/saf_workspace_gateway.dart';
 import '../domain/flutter_project_installation.dart';
 import 'saf_project_session.dart';
@@ -242,8 +243,10 @@ class SafProjectController extends ChangeNotifier {
   Future<void> updateProjectInfo(
     String uri, {
     required String displayName,
-    required String organization,
-    required String packageName,
+    String? organization,
+    String? packageName,
+    String? dartPackageName,
+    ProjectTechnicalMetadataUpdate? technicalChanges,
   }) async {
     try {
       await _repository.updateProjectInfo(
@@ -251,6 +254,8 @@ class SafProjectController extends ChangeNotifier {
         displayName: displayName,
         organization: organization,
         packageName: packageName,
+        dartPackageName: dartPackageName,
+        technicalChanges: technicalChanges,
       );
       _recentProjects = await _repository.loadRecentProjects();
       _errorMessage = null;

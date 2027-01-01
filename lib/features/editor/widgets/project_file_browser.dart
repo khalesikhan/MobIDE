@@ -104,6 +104,12 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
     }
   }
 
+  TextDirection _fileNameTextDirection(BuildContext context) {
+    return Localizations.localeOf(context).languageCode == 'fa'
+        ? TextDirection.rtl
+        : TextDirection.ltr;
+  }
+
   bool _samePaths(Set<String> first, Set<String> second) {
     return first.length == second.length && first.containsAll(second);
   }
@@ -465,6 +471,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
               ),
               title: Text(
                 l10n?.explorerWorkspaceRoot ?? 'Workspace root',
+                textDirection: _fileNameTextDirection(context),
+                textAlign: TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
@@ -501,6 +509,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
               ),
               title: Text(
                 widget.rootName,
+                textDirection: _fileNameTextDirection(context),
+                textAlign: TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
@@ -576,6 +586,8 @@ class _ProjectFileBrowserState extends State<ProjectFileBrowser> {
                 Expanded(
                   child: Text(
                     node.name,
+                    textDirection: _fileNameTextDirection(context),
+                    textAlign: TextAlign.start,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

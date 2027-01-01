@@ -78,7 +78,7 @@ void main() {
           path: 'macos/Runner/Info.plist',
           content: utf8.encode(
             '<key>CFBundleName</key>\n'
-            '<string>$(PRODUCT_NAME)</string>\n',
+            '<string>\$(PRODUCT_NAME)</string>\n',
           ),
         ),
       ]);
@@ -89,7 +89,7 @@ void main() {
       expect(
         output,
         contains(
-          '<key>CFBundleName</key>\n<string>$(PRODUCT_NAME)</string>',
+          '<key>CFBundleName</key>\n<string>\$(PRODUCT_NAME)</string>',
         ),
       );
       expect(

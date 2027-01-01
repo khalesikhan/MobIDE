@@ -216,6 +216,39 @@ void main() {
     expect(find.text('در این پروژه فایلی وجود ندارد'), findsOneWidget);
   });
 
+  testWidgets(
+    'keeps Explorer icons on the physical left while Persian names stay RTL',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('fa'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: [
+            AppLocalizations.delegate,
+            ...GlobalMaterialLocalizations.delegates,
+          ],
+          home: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Scaffold(
+              body: ProjectFileBrowser(
+                files: [WorkspaceFile(path: 'پروژه/main.dart')],
+                activePath: null,
+                dirtyPaths: const {},
+                onFileSelected: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final name = tester.widget<Text>(find.text('پروژه'));
+      expect(name.textDirection, TextDirection.rtl);
+      final iconX = tester.getCenter(find.byIcon(Icons.folder_rounded)).dx;
+      final nameX = tester.getCenter(find.text('پروژه')).dx;
+      expect(iconX, lessThan(nameX));
+    },
+  );
+
   testWidgets('localizes unsupported file tooltip in Persian', (tester) async {
     await tester.pumpWidget(
       MaterialApp(

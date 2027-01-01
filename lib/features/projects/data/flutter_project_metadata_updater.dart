@@ -1,8 +1,9 @@
-import 'dart:convert';
-
-import '../domain/flutter_project_installation.dart';
-import '../domain/project_metadata_validator.dart';
+import '../domain/project_technical_metadata.dart';
+import '../domain/project_technical_metadata_update.dart';
+import '../domain/project_technical_metadata_update_validator.dart';
 import 'saf_workspace_gateway.dart';
+
+const _kotlinRoot = 'android/app/src/main/kotlin';
 
 Future<void> _removeEmptyCreatedDirectories(
   SafWorkspaceGateway gateway,
@@ -11,108 +12,76 @@ Future<void> _removeEmptyCreatedDirectories(
   if (directoryUris.isEmpty) return;
 
   if (gateway is! SafFileManagerGateway) {
-    throw StateError('The workspace gateway cannot inspect directories.');
+    throw StateError(
+      'The workspace gateway cannot inspect directories.',
+    );
   }
 
   for (final uri in directoryUris.reversed.toList()) {
     final children = await gateway.listChildren(uri);
-    if (children.isEmpty) {
-      await gateway.delete(uri);
+    if (children.isNotEmpty) {
+      throw StateError('Created Kotlin directory is not empty: $uri');
     }
+
+    await gateway.delete(uri);
     directoryUris.remove(uri);
   }
 }
 
-/// Updates the technical and visible metadata of an existing Flutter project.
-///
-/// All target files are read and validated before the first write.
-/// A returned update can be rolled back if saving recent-project metadata fails.
 class FlutterProjectMetadataUpdater {
   const FlutterProjectMetadataUpdater({
     required SafWorkspaceGateway gateway,
-    ProjectMetadataValidator validator =
-        const ProjectMetadataValidator(),
+    ProjectTechnicalMetadataUpdateValidator validator =
+        const ProjectTechnicalMetadataUpdateValidator(),
   })  : _gateway = gateway,
         _validator = validator;
 
   final SafWorkspaceGateway _gateway;
-  final ProjectMetadataValidator _validator;
+  final ProjectTechnicalMetadataUpdateValidator _validator;
 
   Future<FlutterProjectMetadataUpdate> update({
     required String rootUri,
-    required ProjectMetadata current,
-    required ProjectMetadata next,
+    required ProjectTechnicalMetadata current,
+    required ProjectTechnicalMetadataUpdate changes,
   }) async {
-    final validation = _validator.validate(next);
+    final validation = _validator.validate(changes);
     if (!validation.isValid) {
       throw ArgumentError.value(
-        next,
-        'next',
-        'Invalid project metadata.',
+        validation.invalidFields,
+        'changes',
+        'Invalid technical metadata values.',
       );
     }
 
-    if (current.directoryName != next.directoryName) {
-      throw ArgumentError.value(
-        next.directoryName,
-        'directoryName',
-        'Folder renaming must use the project folder rename operation.',
+    if (!changes.hasChanges) {
+      return FlutterProjectMetadataUpdate._(
+        gateway: _gateway,
+        rootUri: rootUri,
+        snapshots: const [],
+        oldKotlinPath: null,
+        oldKotlinDirectoryUri: null,
+        oldKotlinFileName: null,
+        newKotlinPath: current.kotlinSourcePath,
       );
-    }
-
-    final oldApplicationId =
-        '${current.organization}.${current.packageName}';
-    final newApplicationId =
-        '${next.organization}.${next.packageName}';
-
-    final oldKotlinPath = _kotlinPath(
-      current.organization,
-      current.packageName,
-    );
-    final newKotlinPath = _kotlinPath(
-      next.organization,
-      next.packageName,
-    );
-    final moveKotlin = oldKotlinPath != newKotlinPath;
-
-    final paths = <String>[
-      'pubspec.yaml',
-      'android/app/build.gradle.kts',
-      'android/app/src/main/AndroidManifest.xml',
-      oldKotlinPath,
-      'ios/Runner/Info.plist',
-      'ios/Runner.xcodeproj/project.pbxproj',
-      'macos/Runner.xcodeproj/project.pbxproj',
-      'macos/Runner/Info.plist',
-      '.idea/modules.xml',
-      'linux/CMakeLists.txt',
-      'linux/runner/my_application.cc',
-      'macos/Runner/Configs/AppInfo.xcconfig',
-      'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme',
-      'README.md',
-      'web/index.html',
-      'web/manifest.json',
-      'windows/CMakeLists.txt',
-      'windows/runner/main.cpp',
-      'windows/runner/Runner.rc',
-    ];
-
-    if (moveKotlin) {
-      final destination = await _gateway.child(
-        rootUri,
-        newKotlinPath.split('/'),
-      );
-      if (destination != null) {
-        throw StateError(
-          'Kotlin destination already exists: $newKotlinPath',
-        );
-      }
     }
 
     final snapshots = <_FileSnapshot>[];
+    String? oldKotlinPath;
+    String? oldKotlinDirectoryUri;
+    String? oldKotlinFileName;
+    String? newKotlinPath;
+    var oldKotlinDeleteAttempted = false;
+    var newKotlinCreationAttempted = false;
+    String? newKotlinFileUri;
+    var ensureKotlinDirectoryAttempted = false;
+    final missingKotlinDirectoryPrefixes = <List<String>>[];
+    final createdDirectoryUris = <String>[];
+    Object? kotlinDirectoryDiscoveryError;
 
-    // Preflight: resolve and read every expected file before writing anything.
-    for (final path in paths) {
+    Future<void> addSnapshot(
+      String path,
+      String Function(String source) transform,
+    ) async {
       final segments = path.split('/');
       final entry = await _gateway.child(rootUri, segments);
 
@@ -130,15 +99,8 @@ class FlutterProjectMetadataUpdater {
         throw StateError('Required project directory is unavailable: $path');
       }
 
-      final content = await _gateway.readText(entry.uri);
-      final updated = _transform(
-        path,
-        content,
-        current: current,
-        next: next,
-        oldApplicationId: oldApplicationId,
-        newApplicationId: newApplicationId,
-      );
+      final original = await _gateway.readText(entry.uri);
+      final updated = transform(original);
 
       snapshots.add(
         _FileSnapshot(
@@ -146,105 +108,499 @@ class FlutterProjectMetadataUpdater {
           uri: entry.uri,
           directoryUri: parent?.uri ?? rootUri,
           fileName: segments.last,
-          original: content,
+          original: original,
           updated: updated,
         ),
       );
     }
 
-    String? newKotlinUri;
-    final createdKotlinDirectoryUris = <String>[];
-    String? newKotlinDirectoryUri;
-    var oldKotlinDeleted = false;
-    final written = <_FileSnapshot>[];
+    String replaceIdentifier(
+      String source, {
+      required String key,
+      required String oldValue,
+      required String newValue,
+      required String path,
+    }) {
+      final pattern = RegExp(
+        '(\\b${RegExp.escape(key)}\\s*=\\s*)'
+        '(["\\x27])${RegExp.escape(oldValue)}\\2',
+      );
+      final matches = pattern.allMatches(source).toList();
 
-    try {
-      // Write all changed files except the Kotlin source path.
-      for (final snapshot in snapshots) {
-        if (snapshot.path == oldKotlinPath) continue;
-        if (snapshot.updated == snapshot.original) continue;
-
-        written.add(snapshot);
-        await _gateway.writeText(
-          snapshot.directoryUri,
-          snapshot.fileName,
-          snapshot.updated,
+      if (matches.length != 1) {
+        throw FormatException(
+          'Expected exactly one $key value in $path; '
+          'found ${matches.length}.',
         );
       }
 
-      if (moveKotlin) {
-        final newSegments = newKotlinPath.split('/');
-        final newDirectorySegments =
-            newSegments.take(newSegments.length - 1).toList();
+      return source.replaceFirstMapped(
+        pattern,
+        (match) => '${match.group(1)}'
+            '${match.group(2)}$newValue${match.group(2)}',
+      );
+    }
 
-        if (_gateway is! SafFileManagerGateway) {
-          throw StateError(
-            'The workspace gateway cannot safely create Kotlin directories.',
+    String replaceBundleIdentifier(
+      String source, {
+      required String oldValue,
+      required String newValue,
+      required String path,
+    }) {
+      final pattern = RegExp(
+        '(PRODUCT_BUNDLE_IDENTIFIER\\s*=\\s*)'
+        '${RegExp.escape(oldValue)}(\\.RunnerTests)?(\\s*;)',
+      );
+      final matches = pattern.allMatches(source).toList();
+
+      if (matches.isEmpty) {
+        throw FormatException(
+          'Bundle identifier was not found in $path.',
+        );
+      }
+
+      return source.replaceAllMapped(
+        pattern,
+        (match) =>
+            '${match.group(1)}$newValue${match.group(2) ?? ''}'
+            '${match.group(3)}',
+      );
+    }
+
+    String replaceSimpleAssignment(
+      String source, {
+      required String key,
+      required String oldValue,
+      required String newValue,
+      required String path,
+    }) {
+      final pattern = RegExp(
+        '(\\b${RegExp.escape(key)}\\s*\\(\\s*")'
+        '${RegExp.escape(oldValue)}(")',
+      );
+      final matches = pattern.allMatches(source).toList();
+
+      if (matches.length != 1) {
+        throw FormatException(
+          'Expected exactly one $key value in $path; '
+          'found ${matches.length}.',
+        );
+      }
+
+      return source.replaceFirstMapped(
+        pattern,
+        (match) => '${match.group(1)}$newValue${match.group(2)}',
+      );
+    }
+
+    String validateKotlinPath(String path, String packageName) {
+      if (path.startsWith('/') ||
+          path.contains('\\') ||
+          path.split('/').any(
+                (part) => part.isEmpty || part == '.' || part == '..',
+              ) ||
+          !path.startsWith('$_kotlinRoot/')) {
+        throw StateError('The extracted Kotlin source path is invalid.');
+      }
+
+      final relative = path.substring(_kotlinRoot.length + 1);
+      final parts = relative.split('/');
+      if (parts.length < 2 || !parts.last.endsWith('.kt')) {
+        throw StateError('The extracted Kotlin source path is invalid.');
+      }
+
+      final packagePath = parts.take(parts.length - 1).join('/');
+      final expectedPackagePath = packageName.split('.').join('/');
+
+      if (packagePath != expectedPackagePath) {
+        throw StateError(
+          'The extracted Kotlin path does not match its package declaration.',
+        );
+      }
+
+      return parts.last;
+    }
+
+    try {
+      // Dart package name: pubspec.yaml only.
+      if (changes.dartPackageName != null &&
+          changes.dartPackageName != current.dartPackageName) {
+        final oldValue = current.dartPackageName;
+        if (oldValue == null) {
+          throw StateError('The current Dart package name is unknown.');
+        }
+
+        await addSnapshot('pubspec.yaml', (source) {
+          final pattern = RegExp(
+            r'(^\s*name:\s*)' + RegExp.escape(oldValue) + r'(\s*(?:#.*)?$)',
+            multiLine: true,
+          );
+          if (pattern.allMatches(source).length != 1) {
+            throw FormatException(
+              'Expected exactly one pubspec package name.',
+            );
+          }
+          return source.replaceFirstMapped(
+            pattern,
+            (match) =>
+                '${match.group(1)}${changes.dartPackageName}${match.group(2)}',
+          );
+        });
+      }
+
+      final androidNamespaceChanged =
+          changes.androidNamespace != null &&
+              changes.androidNamespace != current.androidNamespace;
+      final androidApplicationIdChanged =
+          changes.androidApplicationId != null &&
+              changes.androidApplicationId != current.androidApplicationId;
+
+      if (androidNamespaceChanged || androidApplicationIdChanged) {
+        final oldNamespace = current.androidNamespace;
+        final oldApplicationId = current.androidApplicationId;
+
+        if (androidNamespaceChanged && oldNamespace == null) {
+          throw StateError('The current Android namespace is unknown.');
+        }
+        if (androidApplicationIdChanged && oldApplicationId == null) {
+          throw StateError('The current Android applicationId is unknown.');
+        }
+
+        const gradleKts = 'android/app/build.gradle.kts';
+        const gradleGroovy = 'android/app/build.gradle';
+
+        var gradlePath = gradleKts;
+        var gradleEntry = await _gateway.child(
+          rootUri,
+          gradleKts.split('/'),
+        );
+
+        if (gradleEntry == null || gradleEntry.isDirectory) {
+          gradlePath = gradleGroovy;
+          gradleEntry = await _gateway.child(
+            rootUri,
+            gradleGroovy.split('/'),
           );
         }
-        final fileManager = _gateway as SafFileManagerGateway;
-        var destinationDirectoryUri = rootUri;
-        final traversedSegments = <String>[];
 
-        for (final segment in newDirectorySegments) {
-          traversedSegments.add(segment);
-          final existing = await _gateway.child(rootUri, traversedSegments);
+        if (gradleEntry == null || gradleEntry.isDirectory) {
+          throw StateError('Android Gradle file is unavailable.');
+        }
 
-          if (existing != null) {
-            if (!existing.isDirectory) {
+        var gradleSource = await _gateway.readText(gradleEntry.uri);
+
+        if (androidNamespaceChanged) {
+          gradleSource = replaceIdentifier(
+            gradleSource,
+            key: 'namespace',
+            oldValue: oldNamespace!,
+            newValue: changes.androidNamespace!,
+            path: gradlePath,
+          );
+        }
+
+        if (androidApplicationIdChanged) {
+          gradleSource = replaceIdentifier(
+            gradleSource,
+            key: 'applicationId',
+            oldValue: oldApplicationId!,
+            newValue: changes.androidApplicationId!,
+            path: gradlePath,
+          );
+        }
+
+        final parent = await _gateway.child(
+          rootUri,
+          const ['android', 'app'],
+        );
+        if (parent == null || !parent.isDirectory) {
+          throw StateError('Android app directory is unavailable.');
+        }
+
+        snapshots.add(
+          _FileSnapshot(
+            path: gradlePath,
+            uri: gradleEntry.uri,
+            directoryUri: parent.uri,
+            fileName: gradlePath.split('/').last,
+            original: await _gateway.readText(gradleEntry.uri),
+            updated: gradleSource,
+          ),
+        );
+      }
+
+      // Kotlin package: use the extracted path and preserve the filename.
+      if (changes.kotlinPackage != null &&
+          changes.kotlinPackage != current.kotlinPackage) {
+        final oldPackage = current.kotlinPackage;
+        final sourcePath = current.kotlinSourcePath;
+
+        if (oldPackage == null || sourcePath == null) {
+          throw StateError(
+            'Kotlin package cannot be changed because its source path '
+            'or current package is unknown.',
+          );
+        }
+
+        final fileName = validateKotlinPath(sourcePath, oldPackage);
+        final oldSegments = sourcePath.split('/');
+        final oldEntry = await _gateway.child(rootUri, oldSegments);
+
+        if (oldEntry == null || oldEntry.isDirectory) {
+          throw StateError('The extracted Kotlin source file is unavailable.');
+        }
+
+        final oldSource = await _gateway.readText(oldEntry.uri);
+        final declaration = RegExp(
+          r'^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*$',
+          multiLine: true,
+        );
+        final declarations = declaration.allMatches(oldSource).toList();
+
+        if (declarations.length != 1 ||
+            declarations.single.group(1) != oldPackage) {
+          throw FormatException(
+            'The Kotlin package declaration does not match extracted metadata.',
+          );
+        }
+
+        final newPath =
+            '$_kotlinRoot/${changes.kotlinPackage!.split('.').join('/')}/$fileName';
+        final newSegments = newPath.split('/');
+        final existingDestination = await _gateway.child(rootUri, newSegments);
+
+        if (existingDestination != null) {
+          throw StateError('The destination Kotlin file already exists.');
+        }
+
+        final newSource = oldSource.replaceFirstMapped(
+          declaration,
+          (match) => 'package ${changes.kotlinPackage}',
+        );
+
+        final oldParentSegments =
+            oldSegments.take(oldSegments.length - 1).toList();
+        final oldParent = await _gateway.child(rootUri, oldParentSegments);
+
+        if (oldParent == null || !oldParent.isDirectory) {
+          throw StateError('The original Kotlin directory is unavailable.');
+        }
+
+        oldKotlinPath = sourcePath;
+        oldKotlinDirectoryUri = oldParent.uri;
+        oldKotlinFileName = fileName;
+        newKotlinPath = newPath;
+
+        snapshots.add(
+          _FileSnapshot(
+            path: sourcePath,
+            uri: oldEntry.uri,
+            directoryUri: oldParent.uri,
+            fileName: fileName,
+            original: oldSource,
+            updated: newSource,
+          ),
+        );
+      }
+
+      if (changes.iosBundleIdentifier != null &&
+          changes.iosBundleIdentifier != current.iosBundleIdentifier) {
+        final oldValue = current.iosBundleIdentifier;
+        if (oldValue == null) {
+          throw StateError('The current iOS bundle identifier is unknown.');
+        }
+
+        await addSnapshot(
+          'ios/Runner.xcodeproj/project.pbxproj',
+          (source) => replaceBundleIdentifier(
+            source,
+            oldValue: oldValue,
+            newValue: changes.iosBundleIdentifier!,
+            path: 'ios/Runner.xcodeproj/project.pbxproj',
+          ),
+        );
+      }
+
+      if (changes.macosBundleIdentifier != null &&
+          changes.macosBundleIdentifier != current.macosBundleIdentifier) {
+        final oldValue = current.macosBundleIdentifier;
+        if (oldValue == null) {
+          throw StateError('The current macOS bundle identifier is unknown.');
+        }
+
+        const pbxPath = 'macos/Runner.xcodeproj/project.pbxproj';
+        const configPath = 'macos/Runner/Configs/AppInfo.xcconfig';
+
+        await addSnapshot(
+          pbxPath,
+          (source) => replaceBundleIdentifier(
+            source,
+            oldValue: oldValue,
+            newValue: changes.macosBundleIdentifier!,
+            path: pbxPath,
+          ),
+        );
+
+        await addSnapshot(configPath, (source) {
+          final pattern = RegExp(
+            r'(^\s*PRODUCT_BUNDLE_IDENTIFIER\s*=\s*)'
+            + RegExp.escape(oldValue)
+            + r'(\s*$)',
+            multiLine: true,
+          );
+          if (pattern.allMatches(source).length != 1) {
+            throw FormatException(
+              'Expected exactly one macOS bundle identifier in $configPath.',
+            );
+          }
+          return source.replaceFirstMapped(
+            pattern,
+            (match) =>
+                '${match.group(1)}${changes.macosBundleIdentifier}${match.group(2)}',
+          );
+        });
+      }
+
+      if (changes.linuxApplicationId != null &&
+          changes.linuxApplicationId != current.linuxApplicationId) {
+        final oldValue = current.linuxApplicationId;
+        if (oldValue == null) {
+          throw StateError('The current Linux application ID is unknown.');
+        }
+
+        const path = 'linux/CMakeLists.txt';
+        await addSnapshot(
+          path,
+          (source) => replaceSimpleAssignment(
+            source,
+            key: 'APPLICATION_ID',
+            oldValue: oldValue,
+            newValue: changes.linuxApplicationId!,
+            path: path,
+          ),
+        );
+      }
+
+      // All requested files have been read and validated before the first write.
+      final written = <_FileSnapshot>[];
+      var rollbackUpdate = FlutterProjectMetadataUpdate._(
+        gateway: _gateway,
+        rootUri: rootUri,
+        snapshots: snapshots,
+        oldKotlinPath: oldKotlinPath,
+        oldKotlinDirectoryUri: oldKotlinDirectoryUri,
+        oldKotlinFileName: oldKotlinFileName,
+        newKotlinPath: newKotlinPath,
+      );
+
+      try {
+        for (final snapshot in snapshots) {
+          if (snapshot.path == oldKotlinPath) continue;
+          if (snapshot.updated == snapshot.original) continue;
+
+          // Register before writing: a provider may partially write and then fail.
+          written.add(snapshot);
+          await _gateway.writeText(
+            snapshot.directoryUri,
+            snapshot.fileName,
+            snapshot.updated,
+          );
+        }
+
+        if (oldKotlinPath != null && newKotlinPath != null) {
+          final oldSnapshot = snapshots.firstWhere(
+            (snapshot) => snapshot.path == oldKotlinPath,
+          );
+
+          final newSegments = newKotlinPath.split('/');
+          final newDirectorySegments =
+              newSegments.take(newSegments.length - 1).toList();
+
+          // Record directories that do not exist before creating the destination.
+          for (var i = 1; i <= newDirectorySegments.length; i++) {
+            final prefix = newDirectorySegments.take(i).toList();
+            final existing = await _gateway.child(rootUri, prefix);
+            if (existing == null) {
+              missingKotlinDirectoryPrefixes.add(prefix);
+            } else if (!existing.isDirectory) {
               throw StateError(
-                'Kotlin destination parent is not a directory: ${existing.uri}',
+                'A Kotlin destination path component is not a directory.',
               );
             }
-            destinationDirectoryUri = existing.uri;
-            continue;
           }
 
+          ensureKotlinDirectoryAttempted = true;
+          final destinationDirectoryUri = await _gateway.ensureDirectory(
+            rootUri,
+            newDirectorySegments,
+          );
+
+          for (final prefix in missingKotlinDirectoryPrefixes) {
+            final entry = await _gateway.child(rootUri, prefix);
+            if (entry != null && entry.isDirectory) {
+              createdDirectoryUris.add(entry.uri);
+            }
+          }
+
+          newKotlinCreationAttempted = true;
           try {
-            final createdDirectory = await fileManager.createDirectory(
+            final created = await _gateway.createText(
               destinationDirectoryUri,
-              segment,
+              oldKotlinFileName!,
+              oldSnapshot.updated,
             );
-            destinationDirectoryUri = createdDirectory.uri;
-            createdKotlinDirectoryUris.add(createdDirectory.uri);
+            newKotlinFileUri = created.uri;
           } on SafGatewayRecoveryException catch (error) {
-            createdKotlinDirectoryUris.add(error.recoveryUri);
+            newKotlinFileUri = error.recoveryUri;
             rethrow;
           }
-        }
-        newKotlinDirectoryUri = destinationDirectoryUri;
 
-        final kotlinSnapshot = snapshots.firstWhere(
-          (snapshot) => snapshot.path == oldKotlinPath,
+          oldKotlinDeleteAttempted = true;
+          await _gateway.delete(oldSnapshot.uri);
+        }
+      } catch (error, stackTrace) {
+        // mkdirp/createText can fail after creating part of their destination.
+        // Resolve the known-new paths again instead of trusting success flags.
+        if (ensureKotlinDirectoryAttempted) {
+          for (final prefix in missingKotlinDirectoryPrefixes) {
+            try {
+              final entry = await _gateway.child(rootUri, prefix);
+              if (entry != null && entry.isDirectory &&
+                  !createdDirectoryUris.contains(entry.uri)) {
+                createdDirectoryUris.add(entry.uri);
+              }
+            } catch (error) {
+              // Preserve discovery failures for rollback reporting.
+              kotlinDirectoryDiscoveryError ??= error;
+            }
+          }
+        }
+
+        rollbackUpdate = FlutterProjectMetadataUpdate._(
+          gateway: _gateway,
+          rootUri: rootUri,
+          snapshots: snapshots,
+          written: written,
+          oldKotlinPath: oldKotlinPath,
+          oldKotlinDirectoryUri: oldKotlinDirectoryUri,
+          oldKotlinFileName: oldKotlinFileName,
+          newKotlinPath: newKotlinPath,
+          newKotlinCreationAttempted: newKotlinCreationAttempted,
+          newKotlinFileUri: newKotlinFileUri,
+          oldKotlinDeleteAttempted: oldKotlinDeleteAttempted,
+          createdKotlinDirectoryUris: createdDirectoryUris,
+          recoveryPreparationError: kotlinDirectoryDiscoveryError,
         );
 
         try {
-          final created = await _gateway.createText(
-            destinationDirectoryUri,
-            newSegments.last,
-            kotlinSnapshot.updated,
-          );
-          newKotlinUri = created.uri;
-        } on SafGatewayRecoveryException catch (error) {
-          newKotlinUri = error.recoveryUri;
-          rethrow;
-        }
-
-        oldKotlinDeleted = true;
-        await _gateway.delete(kotlinSnapshot.uri);
-      } else {
-        final kotlinSnapshot = snapshots.firstWhere(
-          (snapshot) => snapshot.path == oldKotlinPath,
-        );
-
-        if (kotlinSnapshot.updated != kotlinSnapshot.original) {
-          written.add(kotlinSnapshot);
-          await _gateway.writeText(
-            kotlinSnapshot.directoryUri,
-            kotlinSnapshot.fileName,
-            kotlinSnapshot.updated,
+          await rollbackUpdate.rollback();
+        } catch (recoveryError) {
+          throw StateError(
+            'Project metadata update failed ($error); '
+            'recovery also failed ($recoveryError).',
           );
         }
+        Error.throwWithStackTrace(error, stackTrace);
       }
 
       return FlutterProjectMetadataUpdate._(
@@ -253,446 +609,19 @@ class FlutterProjectMetadataUpdater {
         snapshots: snapshots,
         written: written,
         oldKotlinPath: oldKotlinPath,
-        oldKotlinDeleted: oldKotlinDeleted,
-        newKotlinUri: newKotlinUri,
-        newKotlinPath: newKotlinPath,
-        createdKotlinDirectoryUris: createdKotlinDirectoryUris,
-        oldKotlinDirectoryUri: snapshots
-            .firstWhere((snapshot) => snapshot.path == oldKotlinPath)
-            .directoryUri,
-        oldKotlinFileName: 'MainActivity.kt',
+        oldKotlinDirectoryUri: oldKotlinDirectoryUri,
+        oldKotlinFileName: oldKotlinFileName,
+        newKotlinPath: newKotlinPath ?? current.kotlinSourcePath,
+        newKotlinCreationAttempted: newKotlinCreationAttempted,
+        newKotlinFileUri: newKotlinFileUri,
+        oldKotlinDeleteAttempted: oldKotlinDeleteAttempted,
+        createdKotlinDirectoryUris: createdDirectoryUris,
+        recoveryPreparationError: kotlinDirectoryDiscoveryError,
       );
-    } catch (error, stackTrace) {
-      Object? recoveryError;
-
-      Future<void> attemptRecovery(
-        Future<void> Function() action,
-      ) async {
-        try {
-          await action();
-        } catch (failure) {
-          recoveryError ??= failure;
-        }
-      }
-
-      await attemptRecovery(() async {
-        if (newKotlinUri != null) {
-          await _gateway.delete(newKotlinUri);
-        } else if (moveKotlin && newKotlinDirectoryUri != null) {
-          final partiallyCreated = await _gateway.child(
-            rootUri,
-            newKotlinPath.split('/'),
-          );
-          if (partiallyCreated != null && !partiallyCreated.isDirectory) {
-            await _gateway.delete(partiallyCreated.uri);
-          }
-        }
-      });
-
-      if (oldKotlinDeleted) {
-        await attemptRecovery(() async {
-          final oldSnapshot = snapshots.firstWhere(
-            (snapshot) => snapshot.path == oldKotlinPath,
-          );
-          final existingOldFile = await _gateway.child(
-            rootUri,
-            oldKotlinPath.split('/'),
-          );
-          if (existingOldFile == null) {
-            await _gateway.createText(
-              oldSnapshot.directoryUri,
-              'MainActivity.kt',
-              oldSnapshot.original,
-            );
-          } else {
-            final existingContent = await _gateway.readText(
-              existingOldFile.uri,
-            );
-            if (existingContent != oldSnapshot.original) {
-              await _gateway.writeText(
-                oldSnapshot.directoryUri,
-                'MainActivity.kt',
-                oldSnapshot.original,
-              );
-            }
-          }
-        });
-      }
-
-      for (final snapshot in written.reversed) {
-        await attemptRecovery(() async {
-          await _gateway.writeText(
-            snapshot.directoryUri,
-            snapshot.fileName,
-            snapshot.original,
-          );
-        });
-      }
-
-        await attemptRecovery(() async {
-          await _removeEmptyCreatedDirectories(
-            _gateway,
-            createdKotlinDirectoryUris,
-          );
-        });
-      if (recoveryError != null) {
-        throw StateError(
-          'Project metadata update failed ($error); '
-          'recovery also failed ($recoveryError).',
-        );
-      }
-
-      Error.throwWithStackTrace(error, stackTrace);
+    } catch (_) {
+      rethrow;
     }
   }
-
-  String _transform(
-    String path,
-    String source, {
-    required ProjectMetadata current,
-    required ProjectMetadata next,
-    required String oldApplicationId,
-    required String newApplicationId,
-  }) {
-    final oldDisplay = current.displayName.trim();
-    final newDisplay = next.displayName.trim();
-    final oldPackage = current.packageName;
-    final newPackage = next.packageName;
-    final oldDartPackageName = current.dartPackageName;
-    final newDartPackageName = next.dartPackageName;
-    final oldOrganization = current.organization;
-    final newOrganization = next.organization;
-
-    switch (path) {
-      case 'pubspec.yaml':
-        if (oldDartPackageName == null ||
-            newDartPackageName == null ||
-            oldDartPackageName == newDartPackageName) {
-          return source;
-        }
-        return _replace(
-          source,
-          'name: $oldDartPackageName',
-          'name: $newDartPackageName',
-        );
-
-      case 'android/app/build.gradle.kts':
-        var text = _replace(
-          source,
-          'namespace = "$oldApplicationId"',
-          'namespace = "$newApplicationId"',
-        );
-        return _replace(
-          text,
-          'applicationId = "$oldApplicationId"',
-          'applicationId = "$newApplicationId"',
-        );
-
-      case 'android/app/src/main/AndroidManifest.xml':
-        return _replace(
-          source,
-          'android:label="${_xml(oldDisplay)}"',
-          'android:label="${_xml(newDisplay)}"',
-        );
-
-      case _ when path.endsWith('/MainActivity.kt'):
-        return _replace(
-          source,
-          'package $oldApplicationId',
-          'package $newApplicationId',
-        );
-
-      case 'ios/Runner/Info.plist':
-        final pattern = RegExp(
-          r'(<key>CFBundleName</key>\s*<string>)([^<]*)(</string>)',
-        );
-        final matches = pattern.allMatches(source).toList();
-        if (matches.length != 1 ||
-            matches.single.group(2) != oldDisplay) {
-          throw const FormatException(
-            'Unexpected iOS CFBundleName field.',
-          );
-        }
-        return source.replaceFirstMapped(
-          pattern,
-          (match) =>
-              '${match.group(1)}${_xml(newDisplay)}${match.group(3)}',
-        );
-
-      case 'macos/Runner/Info.plist':
-        final pattern = RegExp(
-          r'(<key>CFBundleDisplayName</key>\s*<string>)([^<]*)(</string>)',
-        );
-        final matches = pattern.allMatches(source).toList();
-        if (matches.length != 1 || matches.single.group(2) != oldDisplay) {
-          throw const FormatException(
-            'Unexpected macOS CFBundleDisplayName field.',
-          );
-        }
-        return source.replaceFirstMapped(
-          pattern,
-          (match) =>
-              '${match.group(1)}${_xml(newDisplay)}${match.group(3)}',
-        );
-
-      case 'ios/Runner.xcodeproj/project.pbxproj':
-        return _replaceBundleIds(
-          source,
-          oldApplicationId,
-          newApplicationId,
-          6,
-        );
-
-      case 'macos/Runner.xcodeproj/project.pbxproj':
-        return _replaceBundleIds(
-          source,
-          oldApplicationId,
-          newApplicationId,
-          3,
-        );
-
-      case '.idea/modules.xml':
-        return _replace(
-          source,
-          oldPackage,
-          newPackage,
-          expectedCount: 4,
-        );
-
-      case 'linux/CMakeLists.txt':
-        var text = _replace(
-          source,
-          'set(BINARY_NAME "$oldPackage")',
-          'set(BINARY_NAME "$newPackage")',
-        );
-        return _replace(
-          text,
-          'set(APPLICATION_ID "$oldApplicationId")',
-          'set(APPLICATION_ID "$newApplicationId")',
-        );
-
-      case 'linux/runner/my_application.cc':
-        return _replace(
-          source,
-          'gtk_window_set_title(window, "${_cpp(oldDisplay)}");',
-          'gtk_window_set_title(window, "${_cpp(newDisplay)}");',
-        );
-
-      case 'macos/Runner/Configs/AppInfo.xcconfig':
-        var text = _replace(
-          source,
-          'PRODUCT_NAME = $oldPackage',
-          'PRODUCT_NAME = $newPackage',
-        );
-        text = _replace(
-          text,
-          'PRODUCT_BUNDLE_IDENTIFIER = $oldApplicationId',
-          'PRODUCT_BUNDLE_IDENTIFIER = $newApplicationId',
-        );
-        return _replace(
-          text,
-          'Copyright © 2026 $oldOrganization.',
-          'Copyright © 2026 $newOrganization.',
-        );
-
-      case 'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme':
-        return _replace(
-          source,
-          '$oldPackage.app',
-          '$newPackage.app',
-          expectedCount: 5,
-        );
-
-      case 'README.md':
-        return _replace(
-          source,
-          '# $oldDisplay',
-          '# $newDisplay',
-        );
-
-      case 'web/index.html':
-        var text = _replace(
-          source,
-          'name="apple-mobile-web-app-title" content="${_html(oldDisplay)}"',
-          'name="apple-mobile-web-app-title" content="${_html(newDisplay)}"',
-        );
-        return _replace(
-          text,
-          '<title>${_html(oldDisplay)}</title>',
-          '<title>${_html(newDisplay)}</title>',
-        );
-
-      case 'web/manifest.json':
-        final decoded = jsonDecode(source);
-        if (decoded is! Map<String, dynamic> ||
-            decoded['name'] != oldDisplay ||
-            decoded['short_name'] != oldDisplay) {
-          throw const FormatException(
-            'Unexpected Flutter web manifest structure.',
-          );
-        }
-        decoded['name'] = newDisplay;
-        decoded['short_name'] = newDisplay;
-        return '${const JsonEncoder.withIndent('  ').convert(decoded)}\n';
-
-      case 'windows/CMakeLists.txt':
-        var text = _replace(
-          source,
-          'project($oldPackage LANGUAGES CXX)',
-          'project($newPackage LANGUAGES CXX)',
-        );
-        return _replace(
-          text,
-          'set(BINARY_NAME "$oldPackage")',
-          'set(BINARY_NAME "$newPackage")',
-        );
-
-      case 'windows/runner/main.cpp':
-        return _replace(
-          source,
-          'window.Create(L"${_cpp(oldDisplay)}"',
-          'window.Create(L"${_cpp(newDisplay)}"',
-        );
-
-      case 'windows/runner/Runner.rc':
-        var text = _replaceResource(source, 'CompanyName', newOrganization);
-        text = _replaceResource(text, 'FileDescription', newDisplay);
-        text = _replaceResource(text, 'InternalName', newPackage);
-        text = _replaceCopyright(text, oldOrganization, newOrganization);
-        text = _replaceResource(text, 'OriginalFilename', '$newPackage.exe');
-        return _replaceResource(text, 'ProductName', newDisplay);
-
-      default:
-        throw StateError('Unrecognized metadata target: $path');
-    }
-  }
-
-  String _replaceBundleIds(
-    String source,
-    String oldId,
-    String newId,
-    int expectedCount,
-  ) {
-    final pattern = RegExp(
-      '(PRODUCT_BUNDLE_IDENTIFIER\\s*=\\s*)'
-      '${RegExp.escape(oldId)}(\\.RunnerTests)?;',
-    );
-    final matches = pattern.allMatches(source).toList();
-
-    if (matches.length != expectedCount) {
-      throw FormatException(
-        'Unexpected Xcode bundle identifier count: ${matches.length}.',
-      );
-    }
-
-    return source.replaceAllMapped(
-      pattern,
-      (match) =>
-          '${match.group(1)}$newId${match.group(2) ?? ''};',
-    );
-  }
-
-  String _replaceResource(
-    String source,
-    String key,
-    String value,
-  ) {
-    final pattern = RegExp(
-      '(VALUE\\s+"${RegExp.escape(key)}"\\s*,\\s*")([^"]*)(")',
-    );
-    final matches = pattern.allMatches(source).toList();
-
-    if (matches.length != 1) {
-      throw FormatException('Unexpected Windows resource field: $key');
-    }
-
-    return source.replaceFirstMapped(
-      pattern,
-      (match) =>
-          '${match.group(1)}${_rc(value)}${match.group(3)}',
-    );
-  }
-
-  String _replaceCopyright(
-    String source,
-    String oldOrganization,
-    String newOrganization,
-  ) {
-    const key = 'LegalCopyright';
-    final pattern = RegExp(
-      r'(VALUE\s+"LegalCopyright"\s*,\s*")([^"]*)(")',
-    );
-    final matches = pattern.allMatches(source).toList();
-
-    if (matches.length != 1) {
-      throw const FormatException(
-        'Unexpected Windows LegalCopyright field.',
-      );
-    }
-
-    final oldValue = matches.single.group(2)!;
-    final prefix = 'Copyright (C) 2026 $oldOrganization.';
-    if (!oldValue.startsWith(prefix)) {
-      throw const FormatException(
-        'Unexpected Windows LegalCopyright value.',
-      );
-    }
-
-    final newValue = oldValue.replaceFirst(
-      oldOrganization,
-      newOrganization,
-    );
-
-    return source.replaceFirstMapped(
-      pattern,
-      (match) =>
-          '${match.group(1)}${_rc(newValue)}${match.group(3)}',
-    );
-  }
-
-  String _replace(
-    String source,
-    String expected,
-    String replacement, {
-    int expectedCount = 1,
-  }) {
-    final count = expected.isEmpty
-        ? 0
-        : source.split(expected).length - 1;
-
-    if (count != expectedCount) {
-      throw FormatException(
-        'Unexpected occurrence count for marker: $expected',
-      );
-    }
-
-    return source.replaceAll(expected, replacement);
-  }
-
-  String _kotlinPath(String organization, String packageName) {
-    final organizationPath = organization.split('.').join('/');
-    return 'android/app/src/main/kotlin/'
-        '$organizationPath/$packageName/MainActivity.kt';
-  }
-
-    String _xml(String value) => value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&apos;');
-
-  String _html(String value) => _xml(value);
-
-  String _cpp(String value) => value
-      .replaceAll('\\', r'\\')
-      .replaceAll('"', r'\"')
-      .replaceAll('\n', r'\n')
-      .replaceAll('\r', r'\r');
-
-  String _rc(String value) => value
-      .replaceAll('\\', r'\\')
-      .replaceAll('"', r'\"');
 }
 
 class FlutterProjectMetadataUpdate {
@@ -700,118 +629,128 @@ class FlutterProjectMetadataUpdate {
     required SafWorkspaceGateway gateway,
     required String rootUri,
     required List<_FileSnapshot> snapshots,
-    required List<_FileSnapshot> written,
-    required String oldKotlinPath,
-    required bool oldKotlinDeleted,
-    required String? newKotlinUri,
-    required String newKotlinPath,
-    required List<String> createdKotlinDirectoryUris,
-    required String oldKotlinDirectoryUri,
-    required String oldKotlinFileName,
+    List<_FileSnapshot> written = const [],
+    required String? oldKotlinPath,
+    required String? oldKotlinDirectoryUri,
+    required String? oldKotlinFileName,
+    required String? newKotlinPath,
+    bool newKotlinCreationAttempted = false,
+    String? newKotlinFileUri,
+    bool oldKotlinDeleteAttempted = false,
+    List<String> createdKotlinDirectoryUris = const [],
+    Object? recoveryPreparationError,
   })  : _gateway = gateway,
         _rootUri = rootUri,
         _snapshots = snapshots,
         _written = written,
         _oldKotlinPath = oldKotlinPath,
-        _oldKotlinDeleted = oldKotlinDeleted,
-        _newKotlinUri = newKotlinUri,
-        _newKotlinPath = newKotlinPath,
-        _createdKotlinDirectoryUris = createdKotlinDirectoryUris,
         _oldKotlinDirectoryUri = oldKotlinDirectoryUri,
-        _oldKotlinFileName = oldKotlinFileName;
+        _oldKotlinFileName = oldKotlinFileName,
+        _newKotlinPath = newKotlinPath,
+        _newKotlinCreationAttempted = newKotlinCreationAttempted,
+        _newKotlinFileUri = newKotlinFileUri,
+        _oldKotlinDeleteAttempted = oldKotlinDeleteAttempted,
+        _createdKotlinDirectoryUris = createdKotlinDirectoryUris,
+        _recoveryPreparationError = recoveryPreparationError;
 
   final SafWorkspaceGateway _gateway;
   final String _rootUri;
   final List<_FileSnapshot> _snapshots;
   final List<_FileSnapshot> _written;
-  final String _oldKotlinPath;
-  final bool _oldKotlinDeleted;
-  final String? _newKotlinUri;
-  final String _newKotlinPath;
+  final String? _oldKotlinPath;
+  final String? _oldKotlinDirectoryUri;
+  final String? _oldKotlinFileName;
+  final String? _newKotlinPath;
+  final bool _newKotlinCreationAttempted;
+  final String? _newKotlinFileUri;
+  final bool _oldKotlinDeleteAttempted;
   final List<String> _createdKotlinDirectoryUris;
-  final String _oldKotlinDirectoryUri;
-  final String _oldKotlinFileName;
+  final Object? _recoveryPreparationError;
+
+  String? get kotlinSourcePath => _newKotlinPath;
 
   bool _rolledBack = false;
 
   Future<void> rollback() async {
     if (_rolledBack) return;
 
-    Object? firstError;
+    Object? firstError = _recoveryPreparationError;
 
-    try {
-      if (_newKotlinUri != null) {
-        final existingNewFile = await _gateway.child(
-          _rootUri,
-          _newKotlinPath.split('/'),
-        );
-        if (existingNewFile != null) {
-          await _gateway.delete(existingNewFile.uri);
-        }
-      }
-    } catch (error) {
-      firstError ??= error;
-    }
-
-    if (_oldKotlinDeleted) {
+    Future<void> attempt(Future<void> Function() action) async {
       try {
-        final original = _snapshots.firstWhere(
-          (snapshot) => snapshot.path == _oldKotlinPath,
-        );
-        final existingOldFile = await _gateway.child(
-          _rootUri,
-          _oldKotlinPath.split('/'),
-        );
-        if (existingOldFile == null) {
-          await _gateway.createText(
-            _oldKotlinDirectoryUri,
-            _oldKotlinFileName,
-            original.original,
-          );
-        } else {
-          final existingContent = await _gateway.readText(
-            existingOldFile.uri,
-          );
-          if (existingContent != original.original) {
-            await _gateway.writeText(
-              _oldKotlinDirectoryUri,
-              _oldKotlinFileName,
-              original.original,
-            );
-          }
-        }
+        await action();
       } catch (error) {
         firstError ??= error;
       }
     }
 
+    if (_newKotlinCreationAttempted) {
+      if (_newKotlinFileUri != null) {
+        await attempt(() async {
+          await _gateway.delete(_newKotlinFileUri!);
+        });
+      } else {
+        firstError ??= StateError(
+          'The new Kotlin file may have been created, '
+          'but its recovery URI is unknown.',
+        );
+      }
+    }
+
+    if (_oldKotlinDeleteAttempted &&
+        _oldKotlinPath != null &&
+        _oldKotlinDirectoryUri != null &&
+        _oldKotlinFileName != null) {
+      await attempt(() async {
+        final original = _snapshots.firstWhere(
+          (snapshot) => snapshot.path == _oldKotlinPath,
+        );
+        final existing = await _gateway.child(
+          _rootUri,
+          _oldKotlinPath!.split('/'),
+        );
+
+        if (existing == null) {
+          await _gateway.createText(
+            _oldKotlinDirectoryUri!,
+            _oldKotlinFileName!,
+            original.original,
+          );
+        } else if (!existing.isDirectory) {
+          final content = await _gateway.readText(existing.uri);
+          if (content != original.original) {
+            await _gateway.writeText(
+              _oldKotlinDirectoryUri!,
+              _oldKotlinFileName!,
+              original.original,
+            );
+          }
+        } else {
+          throw StateError('The original Kotlin path is now a directory.');
+        }
+      });
+    }
+
     for (final snapshot in _written.reversed) {
-      try {
+      await attempt(() async {
         await _gateway.writeText(
           snapshot.directoryUri,
           snapshot.fileName,
           snapshot.original,
         );
-      } catch (error) {
-        firstError ??= error;
-      }
+      });
     }
 
-      if (firstError == null &&
-          _createdKotlinDirectoryUris.isNotEmpty) {
-        try {
-          await _removeEmptyCreatedDirectories(
-            _gateway,
-            _createdKotlinDirectoryUris,
-          );
-        } catch (error) {
-          firstError ??= error;
-        }
-      }
+    await attempt(() async {
+      await _removeEmptyCreatedDirectories(
+        _gateway,
+        _createdKotlinDirectoryUris,
+      );
+    });
 
-      if (firstError != null) {
-        throw StateError('Project metadata rollback failed: $firstError');
-      }
+    if (firstError != null) {
+      throw StateError('Project metadata rollback failed: $firstError');
+    }
 
     _rolledBack = true;
   }

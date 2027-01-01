@@ -127,7 +127,11 @@
   "commentUncommentTooltip": "تبدیل به توضیح / خارج‌کردن از توضیح",
   "platformNoResults": "هیچ پلتفرمی پیدا نشد",
   "packageName": "نام بسته",
-  "packageNameHint": "نام بستهٔ Dart را وارد کنید",
+  "packageNameHint": "بخش نام بستهٔ پلتفرم با حروف کوچک انگلیسی",
+  "advancedSettings": "تنظیمات پیشرفته",
+  "dartPackageName": "نام بسته دارت",
+  "dartPackageNameHint": "حروف کوچک انگلیسی، اعداد و زیرخط",
+  "projectTechnicalMetadataUnavailable": "مقدار فنی فعلی ناشناخته است یا تغییر ایمن آن امکان‌پذیر نیست.",
   "projectFolderName": "نام پوشه",
   "projectPackageId": "شناسه بسته"
 }

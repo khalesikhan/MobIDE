@@ -7,6 +7,8 @@ import 'package:mobide/features/projects/data/saf_project_repository.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
 import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
 import 'package:mobide/features/projects/domain/project_technical_metadata.dart';
+import 'package:mobide/features/projects/domain/project_technical_metadata_update.dart';
+import 'package:mobide/features/projects/domain/project_metadata_extraction.dart';
 
 void main() {
   late _FakeGateway gateway;
@@ -322,6 +324,120 @@ android {
     );
   });
 
+  test('persists structured extraction results for incomplete imports',
+      () async {
+    const root = 'content://mobide/project/incomplete';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: [invalid\n',
+    });
+
+    await repository.registerRecentProject(
+      projectName: 'Incomplete Import',
+      projectUri: root,
+    );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.technicalMetadata, isNull);
+    expect(record.metadataExtractionResult, isNotNull);
+    expect(record.metadataExtractionResult!.hasErrors, isTrue);
+    expect(
+      record.metadataExtractionResult!.fileResults.single.status,
+      ProjectMetadataFileStatus.invalid,
+    );
+
+    final decoded = SafProjectRecord.fromJson(record.toJson());
+    expect(decoded, isNotNull);
+    expect(decoded!.metadataExtractionResult!.hasErrors, isTrue);
+    expect(
+      decoded.metadataExtractionResult!.fileResults.single.status,
+      ProjectMetadataFileStatus.invalid,
+    );
+  });
+
+  test('allows display-name updates for incomplete imported projects',
+      () async {
+    const root = 'content://mobide/project/incomplete_display';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: [invalid\n',
+    });
+    await repository.registerRecentProject(
+      projectName: 'Old Display Name',
+      projectUri: root,
+    );
+
+    await repository.updateProjectInfo(
+      root,
+      displayName: 'New Display Name',
+    );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.displayName, 'New Display Name');
+    expect(record.technicalMetadata, isNull);
+    expect(record.metadataExtractionResult!.hasErrors, isTrue);
+    expect(gateway.createdFiles['$root/pubspec.yaml'], 'name: [invalid\n');
+  });
+
+  test('updates known Dart package name without requiring platform files',
+      () async {
+    const root = 'content://mobide/project/dart_only';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+    });
+    await repository.registerRecentProject(
+      projectName: 'Imported App',
+      projectUri: root,
+    );
+
+    await repository.updateProjectInfo(
+        root,
+        displayName: 'Imported App',
+        technicalChanges: ProjectTechnicalMetadataUpdate(
+          dartPackageName: 'renamed_dart_app',
+        ),
+      );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.technicalMetadata?.dartPackageName, 'renamed_dart_app');
+    expect(
+      gateway.createdFiles['$root/pubspec.yaml'],
+      'name: renamed_dart_app\n',
+    );
+  });
+
+  test('preserves previously known identifiers when re-extraction is incomplete',
+      () async {
+    const root = 'content://mobide/project/preserve_metadata';
+    await _seedFlutterProject(gateway, root);
+    await repository.registerRecentProject(
+      projectName: 'Imported App',
+      projectUri: root,
+      folderName: 'imported_app',
+    );
+
+    final before = (await repository.loadRecentProjects()).single;
+    expect(before.technicalMetadata?.iosBundleIdentifier, isNotNull);
+
+    gateway.unreadableFileUris.add(
+      '$root/ios/Runner.xcodeproj/project.pbxproj',
+    );
+
+    await repository.updateProjectInfo(
+        root,
+        displayName: 'Imported App',
+        technicalChanges: ProjectTechnicalMetadataUpdate(
+          dartPackageName: 'renamed_imported_app',
+        ),
+      );
+
+    final after = (await repository.loadRecentProjects()).single;
+    expect(after.technicalMetadata?.dartPackageName, 'renamed_imported_app');
+    expect(
+      after.technicalMetadata?.iosBundleIdentifier,
+      before.technicalMetadata?.iosBundleIdentifier,
+    );
+    expect(after.metadataExtractionResult?.hasErrors, isTrue);
+  });
+
   test('preserves explicitly supplied technical metadata during registration',
       () async {
     const root = 'content://mobide/project/explicit_metadata';
@@ -361,11 +477,81 @@ android {
     expect(recent.single.hasAccess, isTrue);
   });
 
-  test('editing project info updates technical metadata without renaming folder',
+  test('display-name changes do not rewrite project files', () async {
+    const root = 'content://mobide/project/display_only';
+    await _seedFlutterProject(gateway, root);
+    await repository.registerRecentProject(
+      projectName: 'Old App',
+      projectUri: root,
+      folderName: 'old_app',
+      organization: 'com.example',
+      packageName: 'old_app',
+    );
+    final originalFiles = Map<String, String>.from(gateway.createdFiles);
+
+    await repository.updateProjectInfo(
+      root,
+      displayName: 'New Display Name',
+    );
+
+    final record = (await repository.loadRecentProjects()).single;
+    expect(record.displayName, 'New Display Name');
+    expect(record.folderName, 'old_app');
+    expect(gateway.createdFiles, equals(originalFiles));
+  });
+
+    test('organization and package name edits do not change platform metadata',
       () async {
     const root = 'content://mobide/project';
     await _seedFlutterProject(gateway, root);
+    await repository.registerRecentProject(
+      projectName: 'Old App',
+      projectUri: root,
+      folderName: 'old_app',
+      organization: 'com.example',
+      packageName: 'old_app',
+    );
 
+    final originalFiles = Map<String, String>.from(gateway.createdFiles);
+    final before = (await repository.loadRecentProjects()).single;
+    final beforeMetadata = before.technicalMetadata!;
+
+    await repository.updateProjectInfo(
+      root,
+      displayName: 'My New App',
+      organization: 'org.example',
+      packageName: 'my_new_app',
+    );
+
+    final recent = (await repository.loadRecentProjects()).single;
+    expect(recent.displayName, 'My New App');
+    expect(recent.folderName, 'old_app');
+    expect(recent.organization, 'org.example');
+    expect(recent.packageName, 'my_new_app');
+    expect(recent.uri, root);
+    expect(recent.technicalMetadata?.dartPackageName,
+        beforeMetadata.dartPackageName);
+    expect(recent.technicalMetadata?.androidNamespace,
+        beforeMetadata.androidNamespace);
+    expect(recent.technicalMetadata?.androidApplicationId,
+        beforeMetadata.androidApplicationId);
+    expect(recent.technicalMetadata?.kotlinPackage,
+        beforeMetadata.kotlinPackage);
+    expect(recent.technicalMetadata?.kotlinSourcePath,
+        beforeMetadata.kotlinSourcePath);
+    expect(recent.technicalMetadata?.iosBundleIdentifier,
+        beforeMetadata.iosBundleIdentifier);
+    expect(recent.technicalMetadata?.macosBundleIdentifier,
+        beforeMetadata.macosBundleIdentifier);
+    expect(recent.technicalMetadata?.linuxApplicationId,
+        beforeMetadata.linuxApplicationId);
+    expect(gateway.createdFiles, equals(originalFiles));
+  });
+
+  test('updates explicitly supplied independent platform identifiers',
+      () async {
+    const root = 'content://mobide/project/independent_ids';
+    await _seedFlutterProject(gateway, root);
     await repository.registerRecentProject(
       projectName: 'Old App',
       projectUri: root,
@@ -382,55 +568,69 @@ android {
 
     await repository.updateProjectInfo(
       root,
-      displayName: 'My New App',
-      organization: 'org.example',
-      packageName: 'my_new_app',
+      technicalChanges: const ProjectTechnicalMetadataUpdate(
+        dartPackageName: 'new_dart_app',
+        androidNamespace: 'net.updated.android.namespace',
+        androidApplicationId: 'net.updated.android.application',
+        kotlinPackage: 'net.updated.activity',
+        iosBundleIdentifier: 'net.updated.ios.application',
+        macosBundleIdentifier: 'net.updated.macos.application',
+        linuxApplicationId: 'net.updated.linux.application',
+      ),
     );
 
-    final recent = await repository.loadRecentProjects();
-    expect(recent.single.displayName, 'My New App');
-    expect(recent.single.folderName, 'old_app');
-    expect(recent.single.organization, 'org.example');
-    expect(recent.single.packageName, 'my_new_app');
-    expect(recent.single.uri, root);
+    final recent = (await repository.loadRecentProjects()).single;
+    expect(recent.technicalMetadata?.dartPackageName, 'new_dart_app');
+    expect(recent.technicalMetadata?.androidNamespace,
+        'net.updated.android.namespace');
+    expect(recent.technicalMetadata?.androidApplicationId,
+        'net.updated.android.application');
+    expect(recent.technicalMetadata?.kotlinPackage, 'net.updated.activity');
+    expect(recent.technicalMetadata?.kotlinSourcePath,
+        'android/app/src/main/kotlin/net/updated/activity/MainActivity.kt');
+    expect(recent.technicalMetadata?.iosBundleIdentifier,
+        'net.updated.ios.application');
+    expect(recent.technicalMetadata?.macosBundleIdentifier,
+        'net.updated.macos.application');
+    expect(recent.technicalMetadata?.linuxApplicationId,
+        'net.updated.linux.application');
+
+    expect(recent.organization, 'com.example');
+    expect(recent.packageName, 'old_app');
+    expect(gateway.createdFiles['$root/pubspec.yaml'],
+        'name: new_dart_app\n');
+    expect(gateway.createdFiles['$root/android/app/build.gradle.kts'],
+        contains('namespace = "net.updated.android.namespace"'));
+    expect(gateway.createdFiles['$root/android/app/build.gradle.kts'],
+        contains('applicationId = "net.updated.android.application"'));
 
     expect(
-      gateway.createdFiles['$root/pubspec.yaml'],
-      'name: my_new_app\n',
+      gateway.createdFiles.containsKey(
+        '$root/android/app/src/main/kotlin/org/fixture/activity/MainActivity.kt',
+      ),
+      isFalse,
     );
     expect(
-      gateway.createdFiles['$root/android/app/build.gradle.kts'],
-      contains('namespace = "org.example.my_new_app"'),
-    );
-    expect(
-      gateway.createdFiles['$root/android/app/build.gradle.kts'],
-      contains('applicationId = "org.example.my_new_app"'),
-    );
-    expect(
-      gateway.createdFiles['$root/android/app/src/main/AndroidManifest.xml'],
-      contains('android:label="My New App"'),
+      gateway.createdFiles[
+        '$root/android/app/src/main/kotlin/net/updated/activity/MainActivity.kt'
+      ],
+      contains('package net.updated.activity'),
     );
 
-    const oldKotlin =
-        '$root/android/app/src/main/kotlin/com/example/old_app/MainActivity.kt';
-    const newKotlin =
-        '$root/android/app/src/main/kotlin/org/example/my_new_app/MainActivity.kt';
-    expect(gateway.createdFiles.containsKey(oldKotlin), isFalse);
-    expect(
-      gateway.createdFiles[newKotlin],
-      contains('package org.example.my_new_app'),
-    );
-    expect(
-      gateway.createdFiles['$root/web/manifest.json'],
-      contains('"name": "My New App"'),
-    );
+    expect(gateway.createdFiles['$root/ios/Runner.xcodeproj/project.pbxproj'],
+        contains('PRODUCT_BUNDLE_IDENTIFIER = net.updated.ios.application;'));
+    expect(gateway.createdFiles['$root/macos/Runner.xcodeproj/project.pbxproj'],
+        contains('PRODUCT_BUNDLE_IDENTIFIER = net.updated.macos.application;'));
+    expect(gateway.createdFiles['$root/macos/Runner/Configs/AppInfo.xcconfig'],
+        contains('PRODUCT_BUNDLE_IDENTIFIER = net.updated.macos.application'));
+    expect(gateway.createdFiles['$root/linux/CMakeLists.txt'],
+        contains('set(APPLICATION_ID "net.updated.linux.application")'));
   });
 
   test('rolls back technical metadata when recent storage update fails',
       () async {
-    const root = 'content://mobide/project';
+    const root = 'content://mobide/project/rollback_independent_ids';
     await _seedFlutterProject(gateway, root);
-
     await repository.registerRecentProject(
       projectName: 'Old App',
       projectUri: root,
@@ -452,8 +652,10 @@ android {
       repository.updateProjectInfo(
         root,
         displayName: 'My New App',
-        organization: 'org.example',
-        packageName: 'my_new_app',
+        technicalChanges: const ProjectTechnicalMetadataUpdate(
+          androidApplicationId: 'net.rollback.application',
+          kotlinPackage: 'net.rollback.activity',
+        ),
       ),
       throwsStateError,
     );
@@ -461,27 +663,26 @@ android {
     expect(gateway.createdFiles, equals(originalFiles));
     expect(
       gateway.createdFiles.containsKey(
-        '$root/android/app/src/main/kotlin/com/example/old_app/MainActivity.kt',
+        '$root/android/app/src/main/kotlin/org/fixture/activity/MainActivity.kt',
       ),
       isTrue,
     );
     expect(
       gateway.createdFiles.containsKey(
-        '$root/android/app/src/main/kotlin/org/example/my_new_app/MainActivity.kt',
+        '$root/android/app/src/main/kotlin/net/rollback/activity/MainActivity.kt',
       ),
       isFalse,
     );
 
     preferences.failWrites = false;
-    final recent = await repository.loadRecentProjects();
-    expect(recent.single.displayName, 'Old App');
-    expect(recent.single.folderName, 'old_app');
-    expect(recent.single.organization, 'com.example');
-    expect(recent.single.packageName, 'old_app');
+    final recent = (await repository.loadRecentProjects()).single;
+    expect(recent.displayName, 'Old App');
+    expect(recent.folderName, 'old_app');
+    expect(recent.organization, 'com.example');
+    expect(recent.packageName, 'old_app');
   });
 
-
-  test('renaming a project updates its stored URI and preserves metadata and files',
+test('renaming a project updates its stored URI and preserves metadata and files',
       () async {
     await repository.registerRecentProject(
       projectName: 'Display Name',
@@ -612,8 +813,6 @@ defaultConfig {
       result.metadata.kotlinSourcePath,
       'android/app/src/main/kotlin/com/example/activity/MainActivity.kt',
     );
-    expect(result.metadata.organization, isNull);
-    expect(result.metadata.packageName, isNull);
     expect(result.isComplete, isTrue);
     expect(result.hasErrors, isFalse);
   });
@@ -680,6 +879,54 @@ applicationId = "com.example.application"
     );
   });
 
+  test('falls back to readable Groovy Gradle when Kotlin DSL is unreadable',
+      () async {
+    const root = 'content://mobide/gradle_fallback';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'android/app/build.gradle.kts': 'namespace = \"broken\"',
+      'android/app/build.gradle': '''
+namespace \"org.sample.namespace\"
+applicationId \"org.sample.application\"
+''',
+      'android/app/src/main/kotlin/org/sample/MainActivity.kt':
+          'package org.sample.kotlin\n',
+    });
+    gateway.unreadableFileUris.add('$root/android/app/build.gradle.kts');
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.androidNamespace, 'org.sample.namespace');
+    expect(result.metadata.androidApplicationId, 'org.sample.application');
+    expect(result.hasErrors, isTrue);
+    expect(
+      result.fileResults.any(
+        (file) =>
+            file.path == 'android/app/build.gradle.kts' &&
+            file.status == ProjectMetadataFileStatus.unreadable,
+      ),
+      isTrue,
+    );
+  });
+
+  test('ignores the iOS RunnerTests bundle identifier', () async {
+    const root = 'content://mobide/ios_test_target';
+    await _seedExtractorFiles(gateway, root, {
+      'pubspec.yaml': 'name: imported_app\n',
+      'ios/Runner.xcodeproj/project.pbxproj': '''
+PRODUCT_BUNDLE_IDENTIFIER = org.sample.application;
+PRODUCT_BUNDLE_IDENTIFIER = org.sample.application.RunnerTests;
+''',
+    });
+
+    final result =
+        await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
+
+    expect(result.metadata.iosBundleIdentifier, 'org.sample.application');
+    expect(result.isComplete, isTrue);
+  });
+
   test('reports invalid pubspec content without guessing its name', () async {
     const root = 'content://mobide/imported';
     await _seedExtractorFiles(gateway, root, {
@@ -733,7 +980,7 @@ applicationId = "com.example.application"
     );
   });
 
-  test('does not infer organization or package name from technical IDs', () async {
+  test('does not infer platform identifiers from other technical identifiers', () async {
     const root = 'content://mobide/imported';
     await _seedExtractorFiles(gateway, root, {
       'pubspec.yaml': 'name: imported_app\n',
@@ -747,9 +994,6 @@ applicationId = "org.sample.application"
 
     final result =
         await FlutterProjectMetadataExtractor(gateway: gateway).extract(root);
-
-    expect(result.metadata.organization, isNull);
-    expect(result.metadata.packageName, isNull);
     expect(result.metadata.androidNamespace, 'org.sample.namespace');
     expect(result.metadata.androidApplicationId, 'org.sample.application');
     expect(result.metadata.kotlinPackage, 'org.sample.kotlin');
@@ -845,27 +1089,32 @@ Future<void> _seedFlutterProject(
   _FakeGateway gateway,
   String root,
 ) async {
-  const oldId = 'com.example.old_app';
+  const androidNamespace = 'com.fixture.android.namespace';
+  const androidApplicationId = 'com.fixture.android.application';
+  const kotlinPackage = 'org.fixture.activity';
+  const iosBundleIdentifier = 'com.fixture.ios.application';
+  const macosBundleIdentifier = 'com.fixture.macos.application';
+  const linuxApplicationId = 'com.fixture.linux.application';
   const oldKotlin =
-      'android/app/src/main/kotlin/com/example/old_app/MainActivity.kt';
+      'android/app/src/main/kotlin/org/fixture/activity/MainActivity.kt';
 
   final files = <String, String>{
     'pubspec.yaml': 'name: old_app\n',
     'android/app/build.gradle.kts': '''
-namespace = "$oldId"
-applicationId = "$oldId"
+namespace = "$androidNamespace"
+applicationId = "$androidApplicationId"
 ''',
     'android/app/src/main/AndroidManifest.xml':
         '<manifest><application android:label="Old App" /></manifest>',
-    oldKotlin: 'package $oldId\n\nclass MainActivity\n',
+    oldKotlin: 'package $kotlinPackage\n\nclass MainActivity\n',
     'ios/Runner/Info.plist': '''
 <key>CFBundleName</key>
 <string>Old App</string>
 ''',
     'ios/Runner.xcodeproj/project.pbxproj':
-        List.filled(6, 'PRODUCT_BUNDLE_IDENTIFIER = $oldId;').join('\n'),
+        List.filled(6, 'PRODUCT_BUNDLE_IDENTIFIER = $iosBundleIdentifier;').join('\n'),
     'macos/Runner.xcodeproj/project.pbxproj':
-        List.filled(3, 'PRODUCT_BUNDLE_IDENTIFIER = $oldId;').join('\n'),
+        List.filled(3, 'PRODUCT_BUNDLE_IDENTIFIER = $macosBundleIdentifier;').join('\n'),
     'macos/Runner/Info.plist': '''
 <key>CFBundleName</key>
 <string>old_app</string>
@@ -875,13 +1124,13 @@ applicationId = "$oldId"
     '.idea/modules.xml': 'old_app old_app old_app old_app\n',
     'linux/CMakeLists.txt': '''
 set(BINARY_NAME "old_app")
-set(APPLICATION_ID "$oldId")
+set(APPLICATION_ID "$linuxApplicationId")
 ''',
     'linux/runner/my_application.cc':
         'gtk_window_set_title(window, "Old App");',
     'macos/Runner/Configs/AppInfo.xcconfig': '''
 PRODUCT_NAME = old_app
-PRODUCT_BUNDLE_IDENTIFIER = $oldId
+PRODUCT_BUNDLE_IDENTIFIER = $macosBundleIdentifier
 PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
 ''',
     'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme':

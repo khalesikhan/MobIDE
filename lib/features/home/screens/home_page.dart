@@ -11,9 +11,25 @@ import '../../projects/data/saf_workspace_gateway.dart';
 import '../../projects/application/saf_project_session.dart';
 import '../../projects/data/saf_project_repository.dart';
 import '../../projects/domain/flutter_project_installation.dart';
+import '../../projects/domain/dart_package_name_validator.dart';
 import '../../projects/domain/project_metadata_validator.dart';
 import '../../projects/screens/platform_selection_page.dart';
 import '../../settings/screens/settings_page.dart';
+
+String _formatProgressPercent(double progress, bool isPersian) {
+  final value = (progress * 100).round().toString();
+  if (!isPersian) return '$value%';
+
+  final localized = StringBuffer();
+  for (final codeUnit in value.codeUnits) {
+    if (codeUnit >= 48 && codeUnit <= 57) {
+      localized.writeCharCode(0x06F0 + codeUnit - 48);
+    } else {
+      localized.writeCharCode(codeUnit);
+    }
+  }
+  return '${localized.toString()}٪';
+}
 
 class HomePage extends StatelessWidget {
   final LocaleController controller;
@@ -253,7 +269,10 @@ class HomePage extends StatelessWidget {
                                       color: AppColors.orange,
                                     ),
                                     title: Text(
-                                      project.name,
+                                      project.displayName,
+                                      textDirection: isPersian
+                                          ? TextDirection.rtl
+                                          : TextDirection.ltr,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                     ),
@@ -508,14 +527,20 @@ class HomePage extends StatelessWidget {
 
   Future<void> _startNewProject(BuildContext context) async {
     final l10n = AppLocalizations.of(context)!;
-    final displayNameController = TextEditingController();
-    final directoryNameController = TextEditingController();
-    final packageNameController = TextEditingController();
+    final displayNameController =
+        TextEditingController(text: 'My Name App');
+    final directoryNameController =
+        TextEditingController(text: 'my_name_app');
+    final packageNameController =
+        TextEditingController(text: 'my_name_app');
+    final dartPackageNameController =
+        TextEditingController(text: 'my_name_app');
     final organizationController =
         TextEditingController(text: 'com.example');
 
     var directoryNameEdited = false;
     var packageNameEdited = false;
+    var dartPackageNameEdited = false;
     SafWorkspaceEntry? selectedLocation;
     ProjectInstallResult? result;
 
@@ -561,10 +586,11 @@ class HomePage extends StatelessWidget {
                 directoryName: directoryNameController.text.trim(),
                 packageName: packageNameController.text.trim(),
                 organization: organization,
+                dartPackageName: dartPackageNameController.text.trim(),
               );
 
-              final validation =
-                  const ProjectMetadataValidator().validate(metadata);
+              final validation = const ProjectMetadataValidator()
+                  .validateForCreation(metadata);
 
               Future<void> startInstallation() async {
                 if (!validation.isValid) {
@@ -628,6 +654,11 @@ class HomePage extends StatelessWidget {
                           enabled: !isInstalling,
                           maxLength: 50,
                           textCapitalization: TextCapitalization.words,
+                          textDirection: Localizations.localeOf(context)
+                                      .languageCode ==
+                                  'fa'
+                              ? TextDirection.rtl
+                              : TextDirection.ltr,
                           decoration: InputDecoration(
                             labelText: l10n.projectDisplayName,
                             hintText: l10n.enterProjectDisplayName,
@@ -650,12 +681,21 @@ class HomePage extends StatelessWidget {
                                 offset: packageNameController.text.length,
                               );
                             }
+                            if (!dartPackageNameEdited) {
+                              dartPackageNameController.text =
+                                  _suggestProjectDirectoryName(value);
+                              dartPackageNameController.selection =
+                                  TextSelection.collapsed(
+                                offset: dartPackageNameController.text.length,
+                              );
+                            }
                             setDialogState(() { installError = null; });
                           },
                         ),
                         const SizedBox(height: 12),
                         TextField(
                           controller: directoryNameController,
+                          textDirection: TextDirection.ltr,
                           enabled: !isInstalling,
                           maxLength: 50,
                           decoration: InputDecoration(
@@ -670,22 +710,8 @@ class HomePage extends StatelessWidget {
                         ),
                         const SizedBox(height: 12),
                         TextField(
-                          controller: packageNameController,
-                          enabled: !isInstalling,
-                          maxLength: 50,
-                          decoration: InputDecoration(
-                            labelText: l10n.packageName,
-                            hintText: l10n.packageNameHint,
-                            border: const OutlineInputBorder(),
-                          ),
-                          onChanged: (_) {
-                            packageNameEdited = true;
-                            setDialogState(() { installError = null; });
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        TextField(
                           controller: organizationController,
+                          textDirection: TextDirection.ltr,
                           enabled: !isInstalling,
                           maxLength: 255,
                           decoration: InputDecoration(
@@ -694,6 +720,49 @@ class HomePage extends StatelessWidget {
                             border: const OutlineInputBorder(),
                           ),
                           onChanged: (_) => setDialogState(() { installError = null; }),
+                        ),
+                        const SizedBox(height: 12),
+                        ExpansionTile(
+                          tilePadding: EdgeInsets.zero,
+                          childrenPadding: const EdgeInsets.only(bottom: 8),
+                          title: Text(l10n.advancedSettings),
+                          children: [
+                            TextField(
+                              controller: packageNameController,
+                              textDirection: TextDirection.ltr,
+                              enabled: !isInstalling,
+                              maxLength: 50,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: InputDecoration(
+                                labelText: l10n.packageName,
+                                hintText: l10n.packageNameHint,
+                                border: const OutlineInputBorder(),
+                              ),
+                              onChanged: (_) {
+                                packageNameEdited = true;
+                                setDialogState(() { installError = null; });
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: dartPackageNameController,
+                              textDirection: TextDirection.ltr,
+                              enabled: !isInstalling,
+                              maxLength: 50,
+                              autocorrect: false,
+                              enableSuggestions: false,
+                              decoration: InputDecoration(
+                                labelText: l10n.dartPackageName,
+                                hintText: l10n.dartPackageNameHint,
+                                border: const OutlineInputBorder(),
+                              ),
+                              onChanged: (_) {
+                                dartPackageNameEdited = true;
+                                setDialogState(() { installError = null; });
+                              },
+                            ),
+                          ],
                         ),
                         const SizedBox(height: 18),
                         Text(
@@ -808,7 +877,11 @@ class HomePage extends StatelessWidget {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            '${(progress * 100).round()}%',
+                            _formatProgressPercent(
+                              progress,
+                              Localizations.localeOf(context).languageCode ==
+                                  'fa',
+                            ),
                             textAlign: TextAlign.end,
                             style: const TextStyle(
                               color: AppColors.orange,
@@ -852,6 +925,7 @@ class HomePage extends StatelessWidget {
       displayNameController.dispose();
       directoryNameController.dispose();
       packageNameController.dispose();
+      dartPackageNameController.dispose();
       organizationController.dispose();
     }
 
@@ -1028,7 +1102,11 @@ class HomePage extends StatelessWidget {
                           Align(
                             alignment: Alignment.center,
                             child: Text(
-                              '${(progress * 100).round()}%',
+                              _formatProgressPercent(
+                                progress,
+                                Localizations.localeOf(context).languageCode ==
+                                    'fa',
+                              ),
                             ),
                           ),
                         ],
@@ -1118,17 +1196,41 @@ class HomePage extends StatelessWidget {
         TextEditingController(text: project.organization ?? '');
     final packageNameController =
         TextEditingController(text: project.packageName ?? '');
+    final dartPackageNameController = TextEditingController(
+      text: project.technicalMetadata?.dartPackageName ?? '',
+    );
     final folderNameController =
         TextEditingController(text: project.folderName);
+    final packageIdController = TextEditingController(
+      text: project.technicalMetadata?.androidApplicationId ?? '',
+    );
 
-    String packageId() {
-      final organization = organizationController.text.trim();
-      final packageName = packageNameController.text.trim();
-      if (organization.isEmpty || packageName.isEmpty) return '';
-      return '$organization.$packageName';
-    }
-
-    final packageIdController = TextEditingController(text: packageId());
+    final technical = project.technicalMetadata;
+    final currentPackageId = project.organization == null ||
+            project.packageName == null
+        ? null
+        : '${project.organization}.${project.packageName}';
+    final knownPlatformIds = [
+      technical?.androidNamespace,
+      technical?.androidApplicationId,
+      technical?.kotlinPackage,
+      technical?.iosBundleIdentifier,
+      technical?.macosBundleIdentifier,
+      technical?.linuxApplicationId,
+    ].whereType<String>().toList();
+    final expectedKotlinPath = currentPackageId == null
+        ? null
+        : 'android/app/src/main/kotlin/${currentPackageId.replaceAll('.', '/')}/MainActivity.kt';
+    final hasAndroidIdentifiers = technical?.androidNamespace != null ||
+        technical?.androidApplicationId != null;
+    final canEditPlatformMetadata = currentPackageId != null &&
+        knownPlatformIds.isNotEmpty &&
+        knownPlatformIds.every((value) => value == currentPackageId) &&
+        (!hasAndroidIdentifiers ||
+            (technical?.androidNamespace == currentPackageId &&
+                technical?.androidApplicationId == currentPackageId &&
+                technical?.kotlinPackage == currentPackageId &&
+                technical?.kotlinSourcePath == expectedKotlinPath));
 
     final result = await showDialog<ProjectMetadata>(
       context: context,
@@ -1146,6 +1248,11 @@ class HomePage extends StatelessWidget {
                     autofocus: true,
                     maxLength: 50,
                     textCapitalization: TextCapitalization.words,
+                    textDirection: Localizations.localeOf(context)
+                                .languageCode ==
+                            'fa'
+                        ? TextDirection.rtl
+                        : TextDirection.ltr,
                     decoration: InputDecoration(
                       labelText: l10n.projectDisplayName,
                       hintText: l10n.enterProjectDisplayName,
@@ -1156,6 +1263,7 @@ class HomePage extends StatelessWidget {
                   TextField(
                     enabled: false,
                     controller: folderNameController,
+                    textDirection: TextDirection.ltr,
                     decoration: InputDecoration(
                       labelText: l10n.projectFolderName,
                       border: const OutlineInputBorder(),
@@ -1163,39 +1271,58 @@ class HomePage extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   TextField(
+                    enabled: canEditPlatformMetadata,
                     controller: organizationController,
+                    textDirection: TextDirection.ltr,
                     maxLength: 255,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: l10n.organization,
                       hintText: l10n.organizationHint,
+                      helperText: canEditPlatformMetadata
+                          ? null
+                          : l10n.projectTechnicalMetadataUnavailable,
                       border: const OutlineInputBorder(),
                     ),
-                    onChanged: (_) {
-                      packageIdController.text = packageId();
-                      setDialogState(() {});
-                    },
                   ),
                   const SizedBox(height: 12),
                   TextField(
+                    enabled: canEditPlatformMetadata,
                     controller: packageNameController,
+                    textDirection: TextDirection.ltr,
                     maxLength: 50,
                     autocorrect: false,
                     enableSuggestions: false,
                     decoration: InputDecoration(
                       labelText: l10n.packageName,
+                      helperText: canEditPlatformMetadata
+                          ? null
+                          : l10n.projectTechnicalMetadataUnavailable,
                       border: const OutlineInputBorder(),
                     ),
-                    onChanged: (_) {
-                      packageIdController.text = packageId();
-                      setDialogState(() {});
-                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    enabled: technical?.dartPackageName != null,
+                    controller: dartPackageNameController,
+                    textDirection: TextDirection.ltr,
+                    maxLength: 50,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    decoration: InputDecoration(
+                      labelText: l10n.dartPackageName,
+                      helperText: technical?.dartPackageName == null
+                          ? l10n.projectTechnicalMetadataUnavailable
+                          : null,
+                      border: const OutlineInputBorder(),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   TextField(
                     enabled: false,
                     controller: packageIdController,
+                    textDirection: TextDirection.ltr,
                     decoration: InputDecoration(
                       labelText: l10n.projectPackageId,
                       border: const OutlineInputBorder(),
@@ -1217,10 +1344,34 @@ class HomePage extends StatelessWidget {
                   directoryName: project.folderName,
                   organization: organizationController.text.trim(),
                   packageName: packageNameController.text.trim(),
+                  dartPackageName: technical?.dartPackageName == null
+                      ? null
+                      : dartPackageNameController.text.trim(),
                 );
-                final validation =
-                    const ProjectMetadataValidator().validate(metadata);
-                if (!validation.isValid) {
+                final displayName = metadata.displayName;
+                final displayNameIsValid = displayName.isNotEmpty &&
+                    displayName != '.' &&
+                    displayName != '..' &&
+                    displayName.length <= 50 &&
+                    !displayName.contains('/') &&
+                    !displayName.contains(String.fromCharCode(92)) &&
+                    !RegExp(r'[\x00-\x1F\x7F]').hasMatch(displayName);
+                final technicalIsValid = !canEditPlatformMetadata ||
+                    const ProjectMetadataValidator().validate(
+                      ProjectMetadata(
+                        displayName: displayName,
+                        directoryName: 'valid_folder',
+                        organization: metadata.organization,
+                        packageName: metadata.packageName,
+                      ),
+                    ).isValid;
+                final dartNameIsValid = technical?.dartPackageName == null ||
+                    DartPackageNameValidator.isValid(
+                      metadata.dartPackageName ?? '',
+                    );
+                if (!displayNameIsValid ||
+                    !technicalIsValid ||
+                    !dartNameIsValid) {
                   _showProjectMessage(
                     context,
                     l10n.invalidProjectMetadata,
@@ -1239,6 +1390,7 @@ class HomePage extends StatelessWidget {
     displayNameController.dispose();
     organizationController.dispose();
     packageNameController.dispose();
+    dartPackageNameController.dispose();
     folderNameController.dispose();
     packageIdController.dispose();
 
@@ -1247,8 +1399,11 @@ class HomePage extends StatelessWidget {
       await projectController.updateProjectInfo(
         project.uri,
         displayName: result.displayName,
-        organization: result.organization,
-        packageName: result.packageName,
+        organization: canEditPlatformMetadata ? result.organization : null,
+        packageName: canEditPlatformMetadata ? result.packageName : null,
+        dartPackageName: project.technicalMetadata?.dartPackageName == null
+            ? null
+            : result.dartPackageName,
       );
       if (!context.mounted) return;
       _showProjectMessage(context, l10n.projectInfoSaved);

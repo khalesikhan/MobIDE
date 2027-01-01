@@ -5,8 +5,6 @@
 class ProjectTechnicalMetadata {
   const ProjectTechnicalMetadata({
     this.dartPackageName,
-    this.organization,
-    this.packageName,
     this.androidNamespace,
     this.androidApplicationId,
     this.kotlinPackage,
@@ -18,12 +16,6 @@ class ProjectTechnicalMetadata {
 
   /// Package name declared in pubspec.yaml.
   final String? dartPackageName;
-
-  /// Organization value, when it can be established independently.
-  final String? organization;
-
-  /// Project package name, when it can be established independently.
-  final String? packageName;
 
   /// Android Gradle namespace.
   final String? androidNamespace;

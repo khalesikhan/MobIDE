@@ -3,83 +3,71 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobide/features/projects/data/flutter_project_metadata_updater.dart';
 import 'package:mobide/features/projects/data/saf_workspace_gateway.dart';
-import 'package:mobide/features/projects/domain/flutter_project_installation.dart';
+import 'package:mobide/features/projects/domain/project_technical_metadata.dart';
+import 'package:mobide/features/projects/domain/project_technical_metadata_update.dart';
 
 const _root = 'content://mobide/project/old_app';
 
-const _current = ProjectMetadata(
-  displayName: 'Old App',
-  directoryName: 'old_app',
-  packageName: 'old_app',
-  organization: 'com.example',
+const _current = ProjectTechnicalMetadata(
   dartPackageName: 'old_app',
-);
-
-const _next = ProjectMetadata(
-  displayName: 'My New App',
-  directoryName: 'old_app',
-  packageName: 'my_new_app',
-  organization: 'org.example',
-  dartPackageName: 'my_dart_app',
+  androidNamespace: 'com.mobide.android.namespace',
+  androidApplicationId: 'com.mobide.android.application',
+  kotlinPackage: 'org.mobide.activity',
+  kotlinSourcePath:
+      'android/app/src/main/kotlin/org/mobide/activity/BootstrapActivity.kt',
+  iosBundleIdentifier: 'com.mobide.ios.application',
+  macosBundleIdentifier: 'com.mobide.macos.application',
+  linuxApplicationId: 'com.mobide.linux.application',
 );
 
 const _oldKotlinPath =
-    'android/app/src/main/kotlin/com/example/old_app/MainActivity.kt';
-
+    'android/app/src/main/kotlin/org/mobide/activity/BootstrapActivity.kt';
 const _newKotlinPath =
-    'android/app/src/main/kotlin/org/example/my_new_app/MainActivity.kt';
+    'android/app/src/main/kotlin/net/newmobide/launcher/BootstrapActivity.kt';
 
 Map<String, String> _projectFiles() {
-  const oldId = 'com.example.old_app';
-
   return {
     'pubspec.yaml': 'name: old_app\n',
     'android/app/build.gradle.kts': '''
-namespace = "$oldId"
-applicationId = "$oldId"
+namespace = "com.mobide.android.namespace"
+applicationId = "com.mobide.android.application"
 ''',
     'android/app/src/main/AndroidManifest.xml':
         '<manifest><application android:label="Old App" /></manifest>',
-    _oldKotlinPath: 'package $oldId\n\nclass MainActivity\n',
+    _oldKotlinPath:
+        'package org.mobide.activity\n\nclass BootstrapActivity\n',
     'ios/Runner/Info.plist': '''
 <key>CFBundleName</key>
 <string>Old App</string>
 ''',
-    'ios/Runner.xcodeproj/project.pbxproj':
-        List.filled(
-          6,
-          'PRODUCT_BUNDLE_IDENTIFIER = $oldId;',
-        ).join('\n'),
-    'macos/Runner.xcodeproj/project.pbxproj':
-        List.filled(
-          3,
-          'PRODUCT_BUNDLE_IDENTIFIER = $oldId;',
-        ).join('\n'),
+    'ios/Runner.xcodeproj/project.pbxproj': List.filled(
+      6,
+      'PRODUCT_BUNDLE_IDENTIFIER = com.mobide.ios.application;',
+    ).join('\n'),
+    'macos/Runner.xcodeproj/project.pbxproj': List.filled(
+      3,
+      'PRODUCT_BUNDLE_IDENTIFIER = com.mobide.macos.application;',
+    ).join('\n'),
     'macos/Runner/Info.plist': '''
 <key>CFBundleName</key>
 <string>old_app</string>
 <key>CFBundleDisplayName</key>
 <string>Old App</string>
 ''',
-    '.idea/modules.xml': '''
-old_app old_app old_app old_app
-''',
+    '.idea/modules.xml': 'old_app old_app old_app old_app',
     'linux/CMakeLists.txt': '''
 set(BINARY_NAME "old_app")
-set(APPLICATION_ID "$oldId")
+set(APPLICATION_ID "com.mobide.linux.application")
 ''',
     'linux/runner/my_application.cc':
         'gtk_window_set_title(window, "Old App");',
     'macos/Runner/Configs/AppInfo.xcconfig': '''
 PRODUCT_NAME = old_app
-PRODUCT_BUNDLE_IDENTIFIER = $oldId
+PRODUCT_BUNDLE_IDENTIFIER = com.mobide.macos.application
 PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
 ''',
     'macos/Runner.xcodeproj/xcshareddata/xcschemes/Runner.xcscheme':
-        List.filled(
-          5,
-          'BuildableName = "old_app.app"',
-        ).join('\n'),
+        List.filled(5, 'BuildableName = "old_app.app"').join('\n'),
     'README.md': '# Old App\n',
     'web/index.html': '''
 <meta name="apple-mobile-web-app-title" content="Old App">
@@ -91,8 +79,7 @@ PRODUCT_COPYRIGHT = Copyright © 2026 com.example. All rights reserved.
 project(old_app LANGUAGES CXX)
 set(BINARY_NAME "old_app")
 ''',
-    'windows/runner/main.cpp':
-        'window.Create(L"Old App",',
+    'windows/runner/main.cpp': 'window.Create(L"Old App",',
     'windows/runner/Runner.rc': '''
 VALUE "CompanyName", "com.example"
 VALUE "FileDescription", "Old App"
@@ -108,191 +95,183 @@ void main() {
   late _FakeWorkspaceGateway gateway;
   late FlutterProjectMetadataUpdater updater;
 
+  String file(String path) => gateway.files['$_root/$path']!;
+
   setUp(() {
     gateway = _FakeWorkspaceGateway();
     for (final entry in _projectFiles().entries) {
       gateway.seedFile(entry.key, entry.value);
     }
-
     updater = FlutterProjectMetadataUpdater(gateway: gateway);
   });
 
-  test('does not change pubspec when only platform package changes', () async {
-    const platformOnly = ProjectMetadata(
-      displayName: 'Old App',
-      directoryName: 'old_app',
-      packageName: 'new_platform_name',
-      organization: 'com.example',
-      dartPackageName: 'old_app',
+  test('updates each platform identifier independently', () async {
+    final update = await updater.update(
+      rootUri: _root,
+      current: _current,
+      changes: const ProjectTechnicalMetadataUpdate(
+        dartPackageName: 'new_dart_app',
+        androidNamespace: 'net.newmobide.android.namespace',
+        androidApplicationId: 'net.newmobide.android.application',
+        kotlinPackage: 'net.newmobide.launcher',
+        iosBundleIdentifier: 'net.newmobide.ios.application',
+        macosBundleIdentifier: 'net.newmobide.macos.application',
+        linuxApplicationId: 'net.newmobide.linux.application',
+      ),
     );
+
+    expect(file('pubspec.yaml'), 'name: new_dart_app\n');
+    expect(
+      file('android/app/build.gradle.kts'),
+      contains('namespace = "net.newmobide.android.namespace"'),
+    );
+    expect(
+      file('android/app/build.gradle.kts'),
+      contains('applicationId = "net.newmobide.android.application"'),
+    );
+    expect(file(_newKotlinPath),
+        'package net.newmobide.launcher\n\nclass BootstrapActivity\n');
+    expect(gateway.files.containsKey('$_root/$_oldKotlinPath'), isFalse);
+    expect(update.kotlinSourcePath, _newKotlinPath);
+
+    expect(
+      file('ios/Runner.xcodeproj/project.pbxproj'),
+      isNot(contains(_current.iosBundleIdentifier!)),
+    );
+    expect(
+      file('ios/Runner.xcodeproj/project.pbxproj'),
+      contains('PRODUCT_BUNDLE_IDENTIFIER = net.newmobide.ios.application;'),
+    );
+    expect(
+      file('macos/Runner.xcodeproj/project.pbxproj'),
+      contains('PRODUCT_BUNDLE_IDENTIFIER = net.newmobide.macos.application;'),
+    );
+    expect(
+      file('macos/Runner/Configs/AppInfo.xcconfig'),
+      contains('PRODUCT_BUNDLE_IDENTIFIER = net.newmobide.macos.application'),
+    );
+    expect(
+      file('linux/CMakeLists.txt'),
+      contains('set(APPLICATION_ID "net.newmobide.linux.application")'),
+    );
+  });
+
+  test('changes only explicitly supplied technical fields', () async {
+    final originalIos = file('ios/Runner.xcodeproj/project.pbxproj');
+    final originalMacos = file('macos/Runner.xcodeproj/project.pbxproj');
+    final originalLinux = file('linux/CMakeLists.txt');
+    final originalPubspec = file('pubspec.yaml');
+    final originalKotlin = file(_oldKotlinPath);
 
     await updater.update(
       rootUri: _root,
       current: _current,
-      next: platformOnly,
+      changes: const ProjectTechnicalMetadataUpdate(
+        androidApplicationId: 'net.only.application',
+      ),
     );
 
-    expect(gateway.files['$_root/pubspec.yaml'], 'name: old_app\n');
+    expect(
+      file('android/app/build.gradle.kts'),
+      contains('namespace = "${_current.androidNamespace}"'),
+    );
+    expect(
+      file('android/app/build.gradle.kts'),
+      contains('applicationId = "net.only.application"'),
+    );
+    expect(file('pubspec.yaml'), originalPubspec);
+    expect(file(_oldKotlinPath), originalKotlin);
+    expect(file('ios/Runner.xcodeproj/project.pbxproj'), originalIos);
+    expect(file('macos/Runner.xcodeproj/project.pbxproj'), originalMacos);
+    expect(file('linux/CMakeLists.txt'), originalLinux);
   });
 
-  test('preserves pubspec when existing Dart package name is unknown', () async {
-    const unknownCurrent = ProjectMetadata(
-      displayName: 'Old App',
-      directoryName: 'old_app',
-      packageName: 'old_app',
-      organization: 'com.example',
-    );
-
-    await updater.update(
-      rootUri: _root,
-      current: unknownCurrent,
-      next: _next,
-    );
-
-    expect(gateway.files['$_root/pubspec.yaml'], 'name: old_app\n');
-  });
-
-  test('updates project metadata and moves Kotlin source', () async {
+  test('does not infer platform identifiers from organization or package name',
+      () async {
     final originalFiles = Map<String, String>.from(gateway.files);
 
     final update = await updater.update(
       rootUri: _root,
       current: _current,
-      next: _next,
+      changes: const ProjectTechnicalMetadataUpdate(),
     );
 
-    expect(gateway.files['$_root/pubspec.yaml'], 'name: my_dart_app\n');
-    expect(
-      gateway.files['$_root/android/app/build.gradle.kts'],
-      contains('namespace = "org.example.my_new_app"'),
-    );
-    expect(
-      gateway.files['$_root/android/app/build.gradle.kts'],
-      contains('applicationId = "org.example.my_new_app"'),
-    );
-    expect(
-      gateway.files['$_root/android/app/src/main/AndroidManifest.xml'],
-      contains('android:label="My New App"'),
-    );
-
-    expect(gateway.files.containsKey('$_root/$_oldKotlinPath'), isFalse);
-    expect(
-      gateway.files['$_root/$_newKotlinPath'],
-      contains('package org.example.my_new_app'),
-    );
-
-    expect(
-      gateway.files['$_root/ios/Runner/Info.plist'],
-      contains('<string>My New App</string>'),
-    );
-    expect(
-      gateway.files['$_root/macos/Runner/Info.plist'],
-      contains('<key>CFBundleName</key>\n<string>old_app</string>'),
-    );
-    expect(
-      gateway.files['$_root/macos/Runner/Info.plist'],
-      contains('<key>CFBundleDisplayName</key>\n<string>My New App</string>'),
-    );
-    expect(
-      gateway.files['$_root/.idea/modules.xml'],
-      contains('my_new_app'),
-    );
-    expect(
-      gateway.files['$_root/web/manifest.json'],
-      contains('"name": "My New App"'),
-    );
-    expect(
-      gateway.files['$_root/windows/runner/Runner.rc'],
-      contains('"Copyright (C) 2026 org.example.'),
-    );
-
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org',
-      ),
-      isTrue,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example',
-      ),
-      isTrue,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example/my_new_app',
-      ),
-      isTrue,
-    );
-
-    await update.rollback();
-
-    expect(gateway.files, equals(originalFiles));
-    expect(gateway.files.containsKey('$_root/$_newKotlinPath'), isFalse);
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example/my_new_app',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.files['$_root/$_oldKotlinPath'],
-      originalFiles['$_root/$_oldKotlinPath'],
-    );
-  });
-
-  test('does not write anything when a required file is missing', () async {
-    gateway.files.remove('$_root/windows/runner/Runner.rc');
-
-    await expectLater(
-      updater.update(
-        rootUri: _root,
-        current: _current,
-        next: _next,
-      ),
-      throwsStateError,
-    );
-
+    expect(gateway.files, originalFiles);
+    expect(update.kotlinSourcePath, _oldKotlinPath);
     expect(gateway.writeCalls, 0);
     expect(gateway.createCalls, 0);
     expect(gateway.deleteCalls, 0);
   });
 
-  test('rejects folder-name changes through metadata update', () async {
-    const invalidNext = ProjectMetadata(
-      displayName: 'My New App',
-      directoryName: 'renamed_folder',
-      packageName: 'my_new_app',
-      organization: 'org.example',
-    );
+  test('rejects invalid explicit values before writing any file', () async {
+    final originalFiles = Map<String, String>.from(gateway.files);
 
-    await expectLater(
-      updater.update(
+    expect(
+      () => updater.update(
         rootUri: _root,
         current: _current,
-        next: invalidNext,
+        changes: const ProjectTechnicalMetadataUpdate(
+          androidApplicationId: '',
+        ),
       ),
       throwsArgumentError,
     );
 
+    expect(gateway.files, originalFiles);
     expect(gateway.writeCalls, 0);
     expect(gateway.createCalls, 0);
-    expect(gateway.deleteCalls, 0);
   });
 
-  test('restores previously written files when a later write fails', () async {
+  test('does not fall back when the selected Kotlin Gradle file is unreadable',
+      () async {
+    gateway.seedFile(
+      'android/app/build.gradle',
+      'namespace = "com.mobide.android.namespace"\n'
+          'applicationId = "com.mobide.android.application"\n',
+    );
+    gateway.unreadableFileUris.add('$_root/android/app/build.gradle.kts');
+    final originalFiles = Map<String, String>.from(gateway.files);
+
+    await expectLater(
+      updater.update(
+        rootUri: _root,
+        current: _current,
+        changes: const ProjectTechnicalMetadataUpdate(
+          androidNamespace: 'net.newmobide.namespace',
+        ),
+      ),
+      throwsStateError,
+    );
+
+    expect(gateway.files, originalFiles);
+    expect(gateway.writeCalls, 0);
+    expect(gateway.createCalls, 0);
+  });
+
+  test('refuses Kotlin package changes without a trusted source path',
+      () async {
+    final originalFiles = Map<String, String>.from(gateway.files);
+    const currentWithoutPath = ProjectTechnicalMetadata(
+      kotlinPackage: 'org.mobide.activity',
+    );
+
+    await expectLater(
+      updater.update(
+        rootUri: _root,
+        current: currentWithoutPath,
+        changes: const ProjectTechnicalMetadataUpdate(
+          kotlinPackage: 'net.newmobide.launcher',
+        ),
+      ),
+      throwsStateError,
+    );
+
+    expect(gateway.files, originalFiles);
+    expect(gateway.writeCalls, 0);
+    expect(gateway.createCalls, 0);
+  });
+
+  test('preserves all original files when a later write fails', () async {
     final originalFiles = Map<String, String>.from(gateway.files);
     gateway.failWriteAtCall = 2;
 
@@ -300,34 +279,21 @@ void main() {
       updater.update(
         rootUri: _root,
         current: _current,
-        next: _next,
+        changes: const ProjectTechnicalMetadataUpdate(
+          dartPackageName: 'new_dart_app',
+          androidApplicationId: 'net.newmobide.application',
+          iosBundleIdentifier: 'net.newmobide.ios.application',
+        ),
       ),
       throwsStateError,
     );
 
-    expect(gateway.files, equals(originalFiles));
+    expect(gateway.files, originalFiles);
     expect(gateway.files.containsKey('$_root/$_newKotlinPath'), isFalse);
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example/my_new_app',
-      ),
-      isFalse,
-    );
   });
 
-  test('cleans up a partially created Kotlin file when creation fails', () async {
+  test('removes a partially created Kotlin file and restores written files',
+      () async {
     final originalFiles = Map<String, String>.from(gateway.files);
     gateway.failCreateAfterWriting = true;
 
@@ -335,34 +301,20 @@ void main() {
       updater.update(
         rootUri: _root,
         current: _current,
-        next: _next,
+        changes: const ProjectTechnicalMetadataUpdate(
+          androidApplicationId: 'net.newmobide.application',
+          kotlinPackage: 'net.newmobide.launcher',
+        ),
       ),
-      throwsStateError,
+      throwsA(isA<SafGatewayRecoveryException>()),
     );
 
-    expect(gateway.files, equals(originalFiles));
+    expect(gateway.files, originalFiles);
     expect(gateway.files.containsKey('$_root/$_newKotlinPath'), isFalse);
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example/my_new_app',
-      ),
-      isFalse,
-    );
   });
 
-  test('removes the new Kotlin file and restores changes when old-file deletion fails', () async {
+  test('removes the new Kotlin file and restores changes when old deletion fails',
+      () async {
     final originalFiles = Map<String, String>.from(gateway.files);
     gateway.failDeleteUri = '$_root/$_oldKotlinPath';
 
@@ -370,37 +322,23 @@ void main() {
       updater.update(
         rootUri: _root,
         current: _current,
-        next: _next,
+        changes: const ProjectTechnicalMetadataUpdate(
+          androidApplicationId: 'net.newmobide.application',
+          kotlinPackage: 'net.newmobide.launcher',
+        ),
       ),
       throwsStateError,
     );
 
-    expect(gateway.files, equals(originalFiles));
+    expect(gateway.files, originalFiles);
     expect(gateway.files.containsKey('$_root/$_newKotlinPath'), isFalse);
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example',
-      ),
-      isFalse,
-    );
-    expect(
-      gateway.directories.containsKey(
-        '$_root/android/app/src/main/kotlin/org/example/my_new_app',
-      ),
-      isFalse,
-    );
   });
 }
 
 class _FakeWorkspaceGateway implements SafWorkspaceGateway, SafFileManagerGateway {
   final Map<String, String> files = {};
   final Map<String, SafWorkspaceEntry> directories = {};
+  final Set<String> unreadableFileUris = {};
 
   int writeCalls = 0;
   int createCalls = 0;
@@ -493,6 +431,9 @@ class _FakeWorkspaceGateway implements SafWorkspaceGateway, SafFileManagerGatewa
 
   @override
   Future<String> readText(String fileUri) async {
+    if (unreadableFileUris.contains(fileUri)) {
+      throw StateError('File is unreadable: $fileUri');
+    }
     final content = files[fileUri];
     if (content == null) {
       throw StateError('File not found: $fileUri');
@@ -535,7 +476,13 @@ class _FakeWorkspaceGateway implements SafWorkspaceGateway, SafFileManagerGatewa
 
     files[uri] = content;
     if (failCreateAfterWriting) {
-      throw StateError('Injected create failure after writing.');
+      final error = StateError('Injected create failure after writing.');
+      throw SafGatewayRecoveryException(
+        operation: 'createText',
+        recoveryUri: uri,
+        operationError: error,
+        recoveryError: error,
+      );
     }
 
     return _entry(uri, isDirectory: false);

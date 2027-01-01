@@ -81,12 +81,18 @@ class FlutterProjectMetadataExtractor {
       }
     }
 
-    String? uniqueMatch(String source, RegExp pattern, String path) {
+    String? uniqueMatch(
+      String source,
+      RegExp pattern,
+      String path, {
+      bool Function(String value)? include,
+    }) {
       final values = pattern
           .allMatches(source)
           .map((match) => match.group(1)?.trim())
           .whereType<String>()
-          .where((value) => value.isNotEmpty)
+          .where((value) => value.isNotEmpty && !value.contains(r'$'))
+          .where((value) => include == null || include(value))
           .toSet();
       if (values.length > 1) {
         issues.add(ProjectMetadataExtractionIssue(
@@ -144,16 +150,20 @@ class FlutterProjectMetadataExtractor {
       ];
       String? gradlePath;
       String? gradle;
+      var foundGradleFile = false;
       for (final path in candidates) {
-        if (entries.containsKey(path)) {
-          gradlePath = path;
-          gradle = await read(path);
-          break;
-        }
+        final entry = entries[path];
+        if (entry == null || entry.isDirectory) continue;
+        foundGradleFile = true;
+        final content = await read(path);
+        if (content == null) continue;
+        gradlePath = path;
+        gradle = content;
+        break;
       }
-      if (gradlePath == null) {
+      if (!foundGradleFile) {
         await read(candidates.first);
-      } else if (gradle != null) {
+      } else if (gradle != null && gradlePath != null) {
         namespace = uniqueMatch(
           gradle,
           RegExp(r"""\bnamespace\s*(?:=\s*)?["']([^"']+)["']"""),
@@ -225,6 +235,9 @@ class FlutterProjectMetadataExtractor {
           source,
           RegExp(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;\s]+)\s*;'),
           path,
+          include: (value) =>
+              !RegExp(r'(?:Runner|UI)?Tests$', caseSensitive: false)
+                  .hasMatch(value.split('.').last),
         );
         if (iosBundle == null) {
           issues.add(ProjectMetadataExtractionIssue(
@@ -243,6 +256,9 @@ class FlutterProjectMetadataExtractor {
           source,
           RegExp(r'PRODUCT_BUNDLE_IDENTIFIER\s*=\s*([^;\s]+)\s*;'),
           path,
+          include: (value) =>
+              !RegExp(r'(?:Runner|UI)?Tests$', caseSensitive: false)
+                  .hasMatch(value.split('.').last),
         );
         if (macosBundle == null) {
           issues.add(ProjectMetadataExtractionIssue(

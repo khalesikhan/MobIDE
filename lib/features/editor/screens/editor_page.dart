@@ -2254,9 +2254,10 @@ void _handleExplorerAction(String action) {
                           },
                           editor: _buildEditorWithProblemsPanel(),
                           panel: Directionality(
-                            textDirection: Localizations.localeOf(context).languageCode == 'fa'
-                                ? TextDirection.rtl
-                                : TextDirection.ltr,
+                            // Keep Explorer structure and icon positions physical
+                            // LTR in every locale; filename text is directed
+                            // independently inside ProjectFileBrowser.
+                            textDirection: TextDirection.ltr,
                             child: _buildExplorerPanel(),
                           ),
                         )
@@ -2317,6 +2318,9 @@ class _ExplorerNameDialogState extends State<_ExplorerNameDialog> {
       title: Text(widget.title),
       content: TextField(
         controller: _controller,
+        textDirection: Localizations.localeOf(context).languageCode == 'fa'
+            ? TextDirection.rtl
+            : TextDirection.ltr,
         autofocus: true,
         decoration: InputDecoration(hintText: widget.hint),
         onSubmitted: (_) => _submit(),

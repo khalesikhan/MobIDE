@@ -9,6 +9,8 @@ import 'flutter_project_metadata_updater.dart';
 import 'flutter_project_metadata_extractor.dart';
 import '../domain/flutter_project_installation.dart';
 import '../domain/project_technical_metadata.dart';
+import '../domain/project_technical_metadata_update.dart';
+import '../domain/project_metadata_extraction.dart';
 import '../application/saf_file_manager_service.dart';
 import 'saf_workspace_file_system.dart';
 import '../application/project_language.dart';
@@ -20,6 +22,7 @@ class SafProjectRecord {
     this.organization,
     this.packageName,
     this.technicalMetadata,
+    this.metadataExtractionResult,
     required this.uri,
     required this.lastOpenedAt,
     required this.hasAccess,
@@ -30,6 +33,7 @@ class SafProjectRecord {
   final String? organization;
   final String? packageName;
   final ProjectTechnicalMetadata? technicalMetadata;
+  final ProjectMetadataExtractionResult? metadataExtractionResult;
   final String uri;
   final DateTime lastOpenedAt;
   final bool hasAccess;
@@ -43,19 +47,18 @@ class SafProjectRecord {
             ? null
             : {
                 'dartPackageName': technicalMetadata.dartPackageName,
-                'organization': technicalMetadata.organization,
-                'packageName': technicalMetadata.packageName,
                 'androidNamespace': technicalMetadata.androidNamespace,
                 'androidApplicationId':
                     technicalMetadata.androidApplicationId,
                 'kotlinPackage': technicalMetadata.kotlinPackage,
-                  'kotlinSourcePath': technicalMetadata.kotlinSourcePath,
+                'kotlinSourcePath': technicalMetadata.kotlinSourcePath,
                 'iosBundleIdentifier':
                     technicalMetadata.iosBundleIdentifier,
                 'macosBundleIdentifier':
                     technicalMetadata.macosBundleIdentifier,
                 'linuxApplicationId': technicalMetadata.linuxApplicationId,
               },
+        'metadataExtractionResult': metadataExtractionResult?.toJson(),
         'uri': uri,
         'lastOpenedAt': lastOpenedAt.millisecondsSinceEpoch,
       };
@@ -78,8 +81,6 @@ class SafProjectRecord {
         final technical = Map<String, dynamic>.from(rawTechnicalMetadata);
         const technicalKeys = [
           'dartPackageName',
-          'organization',
-          'packageName',
           'androidNamespace',
           'androidApplicationId',
           'kotlinPackage',
@@ -95,8 +96,6 @@ class SafProjectRecord {
         }
         technicalMetadata = ProjectTechnicalMetadata(
           dartPackageName: technical['dartPackageName'] as String?,
-          organization: technical['organization'] as String?,
-          packageName: technical['packageName'] as String?,
           androidNamespace: technical['androidNamespace'] as String?,
           androidApplicationId:
               technical['androidApplicationId'] as String?,
@@ -109,6 +108,10 @@ class SafProjectRecord {
           linuxApplicationId: technical['linuxApplicationId'] as String?,
         );
       }
+      final metadataExtractionResult =
+          ProjectMetadataExtractionResult.fromJson(
+        map['metadataExtractionResult'],
+      );
       final timestamp = map['lastOpenedAt'];
 
       if (displayName is! String ||
@@ -129,6 +132,7 @@ class SafProjectRecord {
         organization: organization as String?,
         packageName: packageName as String?,
         technicalMetadata: technicalMetadata,
+        metadataExtractionResult: metadataExtractionResult,
         uri: uri,
         lastOpenedAt: DateTime.fromMillisecondsSinceEpoch(timestamp),
         hasAccess: false,
@@ -211,26 +215,35 @@ class SafProjectRepository {
   late final FlutterProjectMetadataUpdater _metadataUpdater;
   late final FlutterProjectMetadataExtractor _metadataExtractor;
 
-  Future<ProjectTechnicalMetadata?> _extractTechnicalMetadata(
+  Future<ProjectMetadataExtractionResult> _extractMetadata(
     String rootUri,
   ) async {
     try {
-      final metadata = (await _metadataExtractor.extract(rootUri)).metadata;
-      final hasAnyValue = metadata.dartPackageName != null ||
-          metadata.organization != null ||
-          metadata.packageName != null ||
-          metadata.androidNamespace != null ||
-          metadata.androidApplicationId != null ||
-          metadata.kotlinPackage != null ||
-          metadata.kotlinSourcePath != null ||
-          metadata.iosBundleIdentifier != null ||
-          metadata.macosBundleIdentifier != null ||
-          metadata.linuxApplicationId != null;
-      return hasAnyValue ? metadata : null;
+      return await _metadataExtractor.extract(rootUri);
     } catch (_) {
-      // Metadata extraction must never prevent project registration.
-      return null;
+      return ProjectMetadataExtractionResult(
+        metadata: const ProjectTechnicalMetadata(),
+        fileResults: const [],
+        issues: const [
+          ProjectMetadataExtractionIssue(
+            code: ProjectMetadataExtractionIssueCode.fileUnreadable,
+            severity: ProjectMetadataIssueSeverity.error,
+          ),
+        ],
+        isComplete: false,
+      );
     }
+  }
+
+  bool _hasAnyTechnicalMetadata(ProjectTechnicalMetadata metadata) {
+    return metadata.dartPackageName != null ||
+        metadata.androidNamespace != null ||
+        metadata.androidApplicationId != null ||
+        metadata.kotlinPackage != null ||
+        metadata.kotlinSourcePath != null ||
+        metadata.iosBundleIdentifier != null ||
+        metadata.macosBundleIdentifier != null ||
+        metadata.linuxApplicationId != null;
   }
 
   Future<List<SafProjectRecord>> loadRecentProjects() async {
@@ -246,6 +259,7 @@ class SafProjectRepository {
           organization: record.organization,
           packageName: record.packageName,
           technicalMetadata: record.technicalMetadata,
+          metadataExtractionResult: record.metadataExtractionResult,
           uri: record.uri,
           lastOpenedAt: record.lastOpenedAt,
           hasAccess: hasAccess,
@@ -420,8 +434,10 @@ class SafProjectRepository {
 
     final resolvedFolderName =
         folderName ?? projectUri.split('/').where((part) => part.isNotEmpty).last;
-    final resolvedTechnicalMetadata =
-        technicalMetadata ?? await _extractTechnicalMetadata(projectUri);
+    final extractionResult = await _extractMetadata(projectUri);
+    final extractedMetadata = extractionResult.metadata;
+    final resolvedTechnicalMetadata = technicalMetadata ??
+        (_hasAnyTechnicalMetadata(extractedMetadata) ? extractedMetadata : null);
 
     final record = SafProjectRecord(
       displayName: displayName,
@@ -429,6 +445,7 @@ class SafProjectRepository {
       organization: organization,
       packageName: packageName,
       technicalMetadata: resolvedTechnicalMetadata,
+      metadataExtractionResult: extractionResult,
       uri: projectUri,
       lastOpenedAt: DateTime.now(),
       hasAccess: true,
@@ -451,10 +468,15 @@ class SafProjectRepository {
       );
     }
 
+    final extractionResult = await _extractMetadata(directory.uri);
+    final extractedMetadata = extractionResult.metadata;
     final record = SafProjectRecord(
       displayName: directory.name,
       folderName: directory.name,
-      technicalMetadata: await _extractTechnicalMetadata(directory.uri),
+      technicalMetadata: _hasAnyTechnicalMetadata(extractedMetadata)
+          ? extractedMetadata
+          : null,
+      metadataExtractionResult: extractionResult,
       uri: directory.uri,
       lastOpenedAt: DateTime.now(),
       hasAccess: true,
@@ -600,12 +622,13 @@ class SafProjectRepository {
   Future<void> updateProjectInfo(
     String uri, {
     required String displayName,
-    required String organization,
-    required String packageName,
+    String? organization,
+    String? packageName,
+    ProjectTechnicalMetadataUpdate? technicalChanges,
   }) async {
     final name = _validateProjectName(displayName);
-    final normalizedOrganization = organization.trim();
-    final normalizedPackageName = packageName.trim();
+    final nextOrganization = organization?.trim();
+    final nextPackageName = packageName?.trim();
 
     final records = await _readRecords();
     final index = records.indexWhere((record) => record.uri == uri);
@@ -614,51 +637,94 @@ class SafProjectRepository {
     }
 
     final current = records[index];
-    if (current.folderName.isEmpty ||
-        current.organization == null ||
-        current.organization!.isEmpty ||
-        current.packageName == null ||
-        current.packageName!.isEmpty) {
-      throw StateError(
-        'Project technical metadata is unavailable; update was not applied.',
+    final resolvedOrganization = nextOrganization ?? current.organization;
+    final resolvedPackageName = nextPackageName ?? current.packageName;
+
+    FlutterProjectMetadataUpdate? fileUpdate;
+    final hasTechnicalChanges = technicalChanges?.hasChanges ?? false;
+
+    if (hasTechnicalChanges) {
+      final currentMetadata = current.technicalMetadata;
+      if (currentMetadata == null) {
+        throw StateError(
+          'Technical project metadata is unknown and cannot be safely changed.',
+        );
+      }
+
+      fileUpdate = await _metadataUpdater.update(
+        rootUri: current.uri,
+        current: currentMetadata,
+        changes: technicalChanges!,
       );
     }
 
-    final currentMetadata = ProjectMetadata(
-      displayName: current.displayName,
-      directoryName: current.folderName,
-      organization: current.organization!,
-      packageName: current.packageName!,
-    );
-    final nextMetadata = ProjectMetadata(
-      displayName: name,
-      directoryName: current.folderName,
-      organization: normalizedOrganization,
-      packageName: normalizedPackageName,
-    );
-
-    final update = await _metadataUpdater.update(
-      rootUri: current.uri,
-      current: currentMetadata,
-      next: nextMetadata,
-    );
-
-    records[index] = SafProjectRecord(
-      displayName: name,
-      folderName: current.folderName,
-      organization: normalizedOrganization,
-      packageName: normalizedPackageName,
-      technicalMetadata: current.technicalMetadata,
-      uri: current.uri,
-      lastOpenedAt: current.lastOpenedAt,
-      hasAccess: current.hasAccess,
-    );
-
     try {
+      final extractionResult = fileUpdate == null
+          ? current.metadataExtractionResult
+          : await _extractMetadata(current.uri);
+      final extractedMetadata = extractionResult?.metadata;
+      final previousMetadata = current.technicalMetadata;
+      final changes = technicalChanges;
+      final kotlinPackageChanged =
+          changes?.kotlinPackage != null &&
+          changes!.kotlinPackage != previousMetadata?.kotlinPackage;
+
+      if (kotlinPackageChanged && fileUpdate?.kotlinSourcePath == null) {
+        throw StateError(
+          'The updated Kotlin source path could not be confirmed.',
+        );
+      }
+
+      final updatedTechnicalMetadata =
+          extractedMetadata == null && previousMetadata == null
+              ? null
+              : ProjectTechnicalMetadata(
+                  dartPackageName: changes?.dartPackageName ??
+                      extractedMetadata?.dartPackageName ??
+                      previousMetadata?.dartPackageName,
+                  androidNamespace: changes?.androidNamespace ??
+                      extractedMetadata?.androidNamespace ??
+                      previousMetadata?.androidNamespace,
+                  androidApplicationId:
+                      changes?.androidApplicationId ??
+                          extractedMetadata?.androidApplicationId ??
+                          previousMetadata?.androidApplicationId,
+                  kotlinPackage: changes?.kotlinPackage ??
+                      extractedMetadata?.kotlinPackage ??
+                      previousMetadata?.kotlinPackage,
+                  kotlinSourcePath: kotlinPackageChanged
+                      ? fileUpdate!.kotlinSourcePath
+                      : extractedMetadata?.kotlinSourcePath ??
+                          previousMetadata?.kotlinSourcePath,
+                  iosBundleIdentifier:
+                      changes?.iosBundleIdentifier ??
+                          extractedMetadata?.iosBundleIdentifier ??
+                          previousMetadata?.iosBundleIdentifier,
+                  macosBundleIdentifier:
+                      changes?.macosBundleIdentifier ??
+                          extractedMetadata?.macosBundleIdentifier ??
+                          previousMetadata?.macosBundleIdentifier,
+                  linuxApplicationId: changes?.linuxApplicationId ??
+                      extractedMetadata?.linuxApplicationId ??
+                      previousMetadata?.linuxApplicationId,
+                );
+
+      records[index] = SafProjectRecord(
+        displayName: name,
+        folderName: current.folderName,
+        organization: resolvedOrganization,
+        packageName: resolvedPackageName,
+        technicalMetadata: updatedTechnicalMetadata,
+        metadataExtractionResult: extractionResult,
+        uri: current.uri,
+        lastOpenedAt: current.lastOpenedAt,
+        hasAccess: current.hasAccess,
+      );
+
       await _writeRecords(records);
     } catch (error, stackTrace) {
       try {
-        await update.rollback();
+        await fileUpdate?.rollback();
       } catch (recoveryError) {
         throw StateError(
           'Saving project information failed ($error); '
@@ -714,6 +780,7 @@ class SafProjectRepository {
       organization: current.organization,
       packageName: current.packageName,
       technicalMetadata: current.technicalMetadata,
+      metadataExtractionResult: current.metadataExtractionResult,
       uri: renamed.uri,
       lastOpenedAt: current.lastOpenedAt,
       hasAccess: true,
